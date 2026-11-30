@@ -13,8 +13,7 @@ Website-BisaGym/
 │   │   └── ServeFaceApiCommand.php     <- Perintah Artisan php artisan face-api:serve
 │   ├── Http/Controllers/
 │   │   ├── FaceEnrollmentController.php
-│   │   ├── StreamingCameraController.php
-│   │   └── DeviceController.php
+│   │   └── AdminLoginHistoryController.php
 │   └── Services/
 │       └── FaceRecognitionApi.php      <- Terhubung ke bisagym-api (port 8001)
 ├── bisagym-api/                        <- FOLDER API BIOMETRIK LENGKAP

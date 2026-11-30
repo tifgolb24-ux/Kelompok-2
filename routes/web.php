@@ -55,17 +55,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/face-enrollment/{member}/complete', [\App\Http\Controllers\FaceEnrollmentController::class, 'complete'])->name('face-enrollment.complete');
     Route::post('/face-enrollment/{member}/revoke', [\App\Http\Controllers\FaceEnrollmentController::class, 'revoke'])->name('face-enrollment.revoke');
 
-    // Streaming Kamera (semua role)
-    Route::get('/streaming', [\App\Http\Controllers\StreamingCameraController::class, 'index'])->name('streaming.index');
-    Route::post('/streaming/analyze', [\App\Http\Controllers\StreamingCameraController::class, 'analyze'])->name('streaming.analyze');
-
-    // Perangkat / Devices (semua role)
-    Route::get('/devices', [\App\Http\Controllers\DeviceController::class, 'index'])->name('devices.index');
-    Route::get('/devices/refresh', [\App\Http\Controllers\DeviceController::class, 'refresh'])->name('devices.refresh');
-    Route::post('/devices', [\App\Http\Controllers\DeviceController::class, 'store'])->name('devices.store');
-    Route::patch('/devices/{deviceId}/toggle', [\App\Http\Controllers\DeviceController::class, 'toggle'])->name('devices.toggle');
-    Route::post('/devices/{deviceId}/rotate-credential', [\App\Http\Controllers\DeviceController::class, 'rotateCredential'])->name('devices.rotate-credential');
-
     Route::get('/pos', [\App\Http\Controllers\PosController::class, 'index'])->name('pos.index');
     Route::post('/pos/checkout', [\App\Http\Controllers\PosController::class, 'checkout'])->name('pos.checkout');
 
@@ -94,6 +83,8 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware('role:admin|developer')->group(function () {
+        Route::get('/admin-login-history', [\App\Http\Controllers\AdminLoginHistoryController::class, 'index'])->name('admin-login-history.index');
+
         Route::resource('employees', \App\Http\Controllers\EmployeeController::class);
         Route::get('employees/{employee}/shifts', [\App\Http\Controllers\EmployeeShiftController::class, 'index'])->name('employees.shifts.index');
         Route::post('employees/{employee}/shifts', [\App\Http\Controllers\EmployeeShiftController::class, 'store'])->name('employees.shifts.store');

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\GymPackage;
 use App\Models\Member;
 use App\Models\Snack;
@@ -155,43 +156,50 @@ class WebsiteBisagymFeatureTest extends TestCase
         $response->assertStatus(200);
     }
 
-    public function test_streaming_page_loads_for_admin(): void
+    public function test_streaming_page_is_removed(): void
     {
-        $response = $this->actingAs($this->admin)->get('/streaming');
-        $response->assertStatus(200);
-        $response->assertSee('Streaming Kamera');
+        $this->actingAs($this->admin)->get('/streaming')->assertNotFound();
+        $this->actingAs($this->admin)->get('/devices')->assertNotFound();
     }
 
-    public function test_streaming_page_loads_for_penjaga(): void
+    public function test_admin_login_history_shows_only_successful_admin_logins(): void
     {
-        $response = $this->actingAs($this->penjaga)->get('/streaming');
-        $response->assertStatus(200);
-        $response->assertSee('Streaming Kamera');
+        ActivityLog::create([
+            'user_id' => $this->admin->id,
+            'action' => 'LOGIN_SUCCESS',
+            'module' => 'Auth',
+            'description' => 'Admin login berhasil.',
+        ]);
+        ActivityLog::create([
+            'user_id' => $this->penjaga->id,
+            'action' => 'LOGIN_SUCCESS',
+            'module' => 'Auth',
+            'description' => 'Penjaga login berhasil.',
+        ]);
+        ActivityLog::create([
+            'user_id' => $this->admin->id,
+            'action' => 'REQUEST_OTP',
+            'module' => 'Auth',
+            'description' => 'Meminta kode OTP.',
+        ]);
+
+        $response = $this->actingAs($this->admin)->get('/admin-login-history');
+
+        $response->assertOk();
+        $response->assertSee('Riwayat Login Admin');
+        $response->assertSee($this->admin->name);
+        $response->assertDontSee($this->penjaga->name);
+        $response->assertDontSee('Meminta kode OTP.');
     }
 
-    public function test_devices_page_loads_for_admin(): void
+    public function test_admin_login_history_is_for_admins_and_developers_only(): void
     {
-        $response = $this->actingAs($this->admin)->get('/devices');
-        $response->assertStatus(200);
-        $response->assertSee('Perangkat');
+        $this->actingAs($this->penjaga)->get('/admin-login-history')->assertForbidden();
     }
 
-    public function test_devices_page_loads_for_penjaga(): void
+    public function test_admin_login_history_requires_auth(): void
     {
-        $response = $this->actingAs($this->penjaga)->get('/devices');
-        $response->assertStatus(200);
-        $response->assertSee('Perangkat');
-    }
-
-    public function test_streaming_requires_auth(): void
-    {
-        $response = $this->get('/streaming');
-        $response->assertRedirect('/login');
-    }
-
-    public function test_devices_requires_auth(): void
-    {
-        $response = $this->get('/devices');
+        $response = $this->get('/admin-login-history');
         $response->assertRedirect('/login');
     }
 

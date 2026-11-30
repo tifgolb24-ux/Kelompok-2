@@ -359,39 +359,24 @@
     <!-- BAB 11 – STREAMING                                          -->
     <!-- ============================================================ -->
     <div class="bg-white rounded-2xl shadow-md p-8 mb-8 page-break">
-      <h2 class="text-lg font-extrabold text-blue-800 border-b-2 border-blue-600 pb-2 mb-5">11. Alur Streaming Kamera dan Deteksi Wajah Real-time</h2>
+      <h2 class="text-lg font-extrabold text-blue-800 border-b-2 border-blue-600 pb-2 mb-5">11. Penghapusan Halaman Streaming Kamera</h2>
 
       <p class="indent text-gray-700 mb-4">
-        Fitur streaming kamera memungkinkan pengguna untuk memantau area gym secara langsung melalui browser dengan kemampuan deteksi wajah real-time. Fitur ini dikelola oleh <em>StreamingCameraController</em> dan dapat diakses melalui menu Streaming Kamera (<code class="bg-gray-100 px-1 rounded text-sm">/streaming</code>) oleh seluruh pengguna yang telah masuk ke sistem.
-      </p>
-      <p class="indent text-gray-700 mb-4">
-        Ketika halaman streaming dibuka, browser meminta izin akses kamera kepada pengguna. Setelah izin diberikan, umpan video dari kamera ditampilkan secara langsung pada elemen video di halaman. Secara bersamaan, sistem mulai mengambil <em>frame</em> dari video secara periodik setiap 500 milidetik, mengonversinya ke format gambar Base64, dan mengirimkannya ke server melalui permintaan AJAX ke <code class="bg-gray-100 px-1 rounded text-sm">POST /streaming/analyze</code>.
-      </p>
-      <p class="indent text-gray-700 mb-4">
-        Server melalui <em>StreamingCameraController@analyze</em> meneruskan gambar ke API biometrik untuk diproses menggunakan model YuNet. API mengembalikan koordinat bounding box dari setiap wajah yang terdeteksi dalam gambar beserta informasi identitas apabila wajah tersebut cocok dengan data anggota yang terdaftar. Informasi ini dikirimkan kembali ke browser dalam format JSON.
-      </p>
-      <p class="indent text-gray-700">
-        Browser menerima respons JSON dan menggambar kotak pembatas (<em>bounding box</em>) di atas wajah yang terdeteksi menggunakan elemen <em>canvas</em> HTML yang dilapisi di atas video. Apabila wajah yang terdeteksi berhasil diidentifikasi sebagai anggota terdaftar, nama anggota tersebut ditampilkan di atas kotak pembatas. Algoritma IoU (<em>Intersection over Union</em>) digunakan untuk melacak konsistensi posisi wajah antar <em>frame</em> sehingga kotak pembatas tidak bergetar secara berlebihan.
+        Halaman Streaming Kamera yang sebelumnya menyediakan pratinjau video dan deteksi wajah real-time telah dihapus dari website. Rute <code class="bg-gray-100 px-1 rounded text-sm">/streaming</code> dan menu terkait tidak lagi tersedia. Alur kamera yang digunakan untuk absensi tetap berada pada halaman Scan Attendance.
       </p>
     </div>
 
     <!-- ============================================================ -->
-    <!-- BAB 12 – PERANGKAT                                          -->
+    <!-- BAB 12 – RIWAYAT LOGIN ADMIN                                -->
     <!-- ============================================================ -->
     <div class="bg-white rounded-2xl shadow-md p-8 mb-8">
-      <h2 class="text-lg font-extrabold text-blue-800 border-b-2 border-blue-600 pb-2 mb-5">12. Alur Manajemen Perangkat Kiosk</h2>
+      <h2 class="text-lg font-extrabold text-blue-800 border-b-2 border-blue-600 pb-2 mb-5">12. Riwayat Login Admin</h2>
 
       <p class="indent text-gray-700 mb-4">
-        Fitur manajemen perangkat memungkinkan administrator untuk mendaftarkan dan mengelola perangkat kiosk fisik yang dipasang di lokasi gym untuk keperluan absensi mandiri anggota. Fitur ini dikelola oleh <em>DeviceController</em> dan dapat diakses melalui menu Perangkat (<code class="bg-gray-100 px-1 rounded text-sm">/devices</code>).
+        Menu Perangkat telah digantikan oleh halaman Riwayat Login Admin di <code class="bg-gray-100 px-1 rounded text-sm">/admin-login-history</code>. Halaman ini hanya dapat diakses oleh akun dengan peran admin atau developer.
       </p>
       <p class="indent text-gray-700 mb-4">
-        Halaman ini menampilkan daftar seluruh perangkat kiosk yang telah terdaftar dalam sistem, lengkap dengan nama perangkat, status aktif atau nonaktif, dan informasi kredensial API yang digunakan oleh perangkat tersebut untuk berkomunikasi dengan layanan biometrik. Data perangkat diambil secara langsung dari API biometrik melalui <em>FaceRecognitionApi</em> dan disinkronkan saat halaman dimuat atau ketika pengguna menekan tombol refresh (<code class="bg-gray-100 px-1 rounded text-sm">GET /devices/refresh</code>).
-      </p>
-      <p class="indent text-gray-700 mb-4">
-        Administrator dapat mendaftarkan perangkat kiosk baru melalui formulir yang tersedia dengan mengisi nama perangkat dan informasi lokasinya, kemudian mengirimkan data ke <code class="bg-gray-100 px-1 rounded text-sm">POST /devices</code>. Sistem API biometrik akan menghasilkan pasangan kunci API (<em>API key</em>) yang unik untuk perangkat tersebut yang digunakan sebagai identitas perangkat saat berkomunikasi dengan server.
-      </p>
-      <p class="indent text-gray-700">
-        Perangkat yang sudah terdaftar dapat diaktifkan atau dinonaktifkan sewaktu-waktu melalui tombol <em>Toggle</em> yang mengirimkan permintaan ke <code class="bg-gray-100 px-1 rounded text-sm">PATCH /devices/{deviceId}/toggle</code>. Apabila kredensial API perangkat perlu diperbarui karena alasan keamanan, administrator dapat memutar ulang (<em>rotate</em>) kunci API melalui <code class="bg-gray-100 px-1 rounded text-sm">POST /devices/{deviceId}/rotate-credential</code> yang akan menghasilkan pasangan kunci baru dan membatalkan kunci lama secara otomatis.
+        Riwayat menampilkan login admin yang berhasil setelah verifikasi OTP, termasuk waktu login, nama akun, dan email. Catatan diambil dari aktivitas <code class="bg-gray-100 px-1 rounded text-sm">LOGIN_SUCCESS</code> pada modul Auth dan dapat difilter berdasarkan rentang tanggal maupun admin.
       </p>
     </div>
 

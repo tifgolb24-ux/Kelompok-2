@@ -27,16 +27,6 @@
     {{ __('Pendaftaran Wajah') }}
 </x-nav-link>
 
-<x-nav-link :href="route('streaming.index')" :active="request()->routeIs('streaming.*')">
-    <i class="ph ph-video-camera text-xl mr-3"></i>
-    {{ __('Streaming Kamera') }}
-</x-nav-link>
-
-<x-nav-link :href="route('devices.index')" :active="request()->routeIs('devices.*')">
-    <i class="ph ph-devices text-xl mr-3"></i>
-    {{ __('Perangkat') }}
-</x-nav-link>
-
 <x-nav-link :href="route('pos.index')" :active="request()->routeIs('pos.*')">
     <i class="ph ph-storefront text-xl mr-3"></i>
     {{ __('POS Snack') }}
@@ -125,5 +115,10 @@
 <x-nav-link :href="route('discounts.index')" :active="request()->routeIs('discounts.*')">
     <i class="ph ph-percent text-xl mr-3"></i>
     {{ __('Manajemen Diskon') }}
+</x-nav-link>
+
+<x-nav-link :href="route('admin-login-history.index')" :active="request()->routeIs('admin-login-history.*')">
+    <i class="ph ph-clock-counter-clockwise text-xl mr-3"></i>
+    {{ __('Riwayat Login Admin') }}
 </x-nav-link>
 @endhasanyrole
