@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Log;
 
 class FaceRecognitionApi
 {
+    private const BLUR_CONSENSUS_MIN_FRAMES = 3;
+    private const BLUR_CONSENSUS_MIN_MARGIN = 2;
+
     private function baseUrl(): string
     {
         $url = trim((string) config('services.bisagym_face.url'));
@@ -206,16 +209,26 @@ class FaceRecognitionApi
      * @param list<string> $imageCandidates
      * @return array{analysis: array, image: string, frame_diagnostics: list<array{
      *     frame: int, face_count: int, quality_score: float|null, reason_code: string|null,
-     *     face_width: int|null, face_height: int|null, selected: bool
+     *     face_width: int|null, face_height: int|null, selected: bool, consensus_frames?: int
      * }>}
      */
-    public function analyzeBestLiveCameraFrame(array $imageCandidates): array
+    public function analyzeBestLiveCameraFrame(
+        array $imageCandidates,
+        bool $allowBlurConsensus = false,
+    ): array
     {
         $best = null;
         $bestRank = [-1, -1.0];
         $bestFrameNumber = null;
+        $bestRegisteredFrame = null;
+        $bestRegisteredQuality = -1.0;
         $candidateError = null;
         $frameDiagnostics = [];
+        $blurCandidateVotes = [];
+        $blurCandidateFrames = [];
+        $blurCandidateFingerprints = [];
+        $hasClearIdentityConflict = false;
+        $consensusFrameCount = null;
 
         foreach ($imageCandidates as $image) {
             $frameNumber = count($frameDiagnostics) + 1;
@@ -256,6 +269,46 @@ class FaceRecognitionApi
                 ? [2, (float) ($face['quality_score'] ?? 0)]
                 : ($faceCount > 1 ? [1, (float) $faceCount] : [0, 0.0]);
 
+            if ($faceCount === 1) {
+                $qualityScore = (float) ($face['quality_score'] ?? 0);
+                $reasonCode = $face['reason_code'] ?? null;
+                $matchedMember = $face['member'] ?? null;
+                $candidateMember = $face['candidate_member'] ?? null;
+
+                if (($face['registration'] ?? null) === 'REGISTERED' && is_array($matchedMember)) {
+                    if ($qualityScore > $bestRegisteredQuality) {
+                        $bestRegisteredFrame = [
+                            'analysis' => $analysis,
+                            'image' => $image,
+                            'frame_number' => $frameNumber,
+                        ];
+                        $bestRegisteredQuality = $qualityScore;
+                    }
+                } elseif (in_array($reasonCode, ['IDENTITY_NOT_FOUND', 'AMBIGUOUS_FACE_MATCH'], true)) {
+                    $hasClearIdentityConflict = true;
+                }
+
+                if ($allowBlurConsensus
+                    && $reasonCode === 'IMAGE_TOO_BLURRY'
+                    && is_array($candidateMember)
+                    && is_string($candidateMember['member_code'] ?? null)
+                    && $candidateMember['member_code'] !== '') {
+                    $memberCode = $candidateMember['member_code'];
+                    $fingerprint = hash('sha256', $image);
+                    if (! isset($blurCandidateFingerprints[$fingerprint])) {
+                        $blurCandidateFingerprints[$fingerprint] = $memberCode;
+                        $blurCandidateVotes[$memberCode] = ($blurCandidateVotes[$memberCode] ?? 0) + 1;
+                        $blurCandidateFrames[$memberCode][] = [
+                            'analysis' => $analysis,
+                            'image' => $image,
+                            'frame_number' => $frameNumber,
+                            'quality_score' => $qualityScore,
+                            'member' => $candidateMember,
+                        ];
+                    }
+                }
+            }
+
             if ($rank[0] > $bestRank[0] || ($rank[0] === $bestRank[0] && $rank[1] > $bestRank[1])) {
                 $best = [
                     'analysis' => $analysis,
@@ -279,10 +332,40 @@ class FaceRecognitionApi
             );
         }
 
+        if ($bestRegisteredFrame !== null) {
+            $best = $bestRegisteredFrame;
+            $bestFrameNumber = $bestRegisteredFrame['frame_number'];
+        } elseif ($allowBlurConsensus && ! $hasClearIdentityConflict && $blurCandidateVotes !== []) {
+            arsort($blurCandidateVotes);
+            $memberCodes = array_keys($blurCandidateVotes);
+            $winningCode = $memberCodes[0];
+            $winningVotes = $blurCandidateVotes[$winningCode];
+            $runnerUpVotes = $blurCandidateVotes[$memberCodes[1] ?? ''] ?? 0;
+
+            if ($winningVotes >= self::BLUR_CONSENSUS_MIN_FRAMES
+                && $winningVotes - $runnerUpVotes >= self::BLUR_CONSENSUS_MIN_MARGIN) {
+                $candidateFrames = $blurCandidateFrames[$winningCode];
+                usort($candidateFrames, static function (array $left, array $right): int {
+                    return $right['quality_score'] <=> $left['quality_score'];
+                });
+                $consensusFrame = $candidateFrames[0];
+                $consensusFrame['analysis']['faces'][0]['registration'] = 'REGISTERED';
+                $consensusFrame['analysis']['faces'][0]['reason_code'] = null;
+                $consensusFrame['analysis']['faces'][0]['member'] = $consensusFrame['member'];
+                $best = $consensusFrame;
+                $bestFrameNumber = $consensusFrame['frame_number'];
+                $consensusFrameCount = $winningVotes;
+            }
+        }
+
         foreach ($frameDiagnostics as &$diagnostic) {
             $diagnostic['selected'] = $diagnostic['frame'] === $bestFrameNumber;
+            if ($diagnostic['selected'] && $consensusFrameCount !== null) {
+                $diagnostic['consensus_frames'] = $consensusFrameCount;
+            }
         }
         unset($diagnostic);
+        unset($best['frame_number']);
         $best['frame_diagnostics'] = $frameDiagnostics;
 
         return $best;

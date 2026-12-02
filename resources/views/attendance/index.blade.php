@@ -968,7 +968,11 @@
                         ? `${frame.face_width}x${frame.face_height}px`
                         : 'n/a';
 
-                    const selected = frame.selected ? ' · dipilih' : '';
+                    const selected = frame.selected
+                        ? (frame.consensus_frames
+                            ? ` · diterima dari konsensus ${frame.consensus_frames} frame`
+                            : ' · dipilih')
+                        : '';
                     return `Frame ${frame.frame}: ${frame.reason_code || 'OK'} · skor ${score} · wajah ${frame.face_count} (${size})${selected}`;
                 },
 

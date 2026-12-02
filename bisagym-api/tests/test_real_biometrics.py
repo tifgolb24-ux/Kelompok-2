@@ -43,6 +43,32 @@ class DeterministicSFaceEngine:
             return FrameAnalysisResult(640, 480)
         if image_bytes == b"malformed":
             return FrameAnalysisResult(None, None, errors=["INVALID_IMAGE"])
+        if image_bytes == b"borderline-face":
+            return FrameAnalysisResult(
+                640,
+                480,
+                faces=[
+                    DetectedFaceResult(
+                        (60, 70, 160, 210),
+                        0.70,
+                        [1.0, 0.0, 0.0, 0.0],
+                        ["IMAGE_TOO_BLURRY"],
+                    )
+                ],
+            )
+        if image_bytes == b"bad-exposure":
+            return FrameAnalysisResult(
+                640,
+                480,
+                faces=[
+                    DetectedFaceResult(
+                        (60, 70, 160, 210),
+                        0.70,
+                        None,
+                        ["BAD_EXPOSURE"],
+                    )
+                ],
+            )
         return FrameAnalysisResult(
             640,
             480,
@@ -380,3 +406,53 @@ def test_live_camera_requires_authentication(real_client):
         content=b"two-faces",
     )
     assert response.status_code == 401
+
+
+def test_live_camera_returns_blurry_match_as_candidate_not_registration(real_client):
+    client, _, _ = real_client
+    headers = admin_headers(client)
+    member, session = create_enrollment(client, headers)
+    for pose in ("FRONT", "LEFT", "RIGHT"):
+        response = client.post(
+            f"/api/v1/enrollments/sessions/{session['id']}/samples?pose_type={pose}",
+            headers={**headers, "Content-Type": "image/jpeg"},
+            content=b"face-one",
+        )
+        assert response.status_code == 201
+    completed = client.post(
+        f"/api/v1/enrollments/sessions/{session['id']}/complete", headers=headers
+    )
+    assert completed.status_code == 200
+
+    response = client.post(
+        "/api/v1/live-camera/frames",
+        headers={**headers, "Content-Type": "image/jpeg"},
+        content=b"borderline-face",
+    )
+
+    assert response.status_code == 200, response.text
+    face = response.json()["faces"][0]
+    assert face["registration"] == "UNREGISTERED"
+    assert face["reason_code"] == "IMAGE_TOO_BLURRY"
+    assert face["member"] is None
+    assert face["candidate_member"] == {
+        "full_name": member["full_name"],
+        "member_code": member["member_code"],
+    }
+
+
+def test_live_camera_does_not_return_candidate_for_non_blur_quality_errors(real_client):
+    client, _, _ = real_client
+    headers = admin_headers(client)
+
+    response = client.post(
+        "/api/v1/live-camera/frames",
+        headers={**headers, "Content-Type": "image/jpeg"},
+        content=b"bad-exposure",
+    )
+
+    assert response.status_code == 200, response.text
+    face = response.json()["faces"][0]
+    assert face["registration"] == "UNREGISTERED"
+    assert face["reason_code"] == "BAD_EXPOSURE"
+    assert face["candidate_member"] is None

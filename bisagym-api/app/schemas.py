@@ -217,6 +217,7 @@ class LiveCameraFace(APIModel):
     registration: Literal["REGISTERED", "UNREGISTERED"]
     reason_code: str | None = None
     member: LiveCameraMember | None = None
+    candidate_member: LiveCameraMember | None = None
 
 
 class LiveCameraFrameResponse(APIModel):

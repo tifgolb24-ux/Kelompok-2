@@ -1508,6 +1508,7 @@ async def analyze_live_camera_frame(
         registration = "UNREGISTERED"
         reason_code = detected.errors[0] if detected.errors else None
         matched_member: Member | None = None
+        candidate_member: Member | None = None
 
         if reason_code is None and (
             detected.quality_score is None or detected.quality_score < quality_threshold
@@ -1515,7 +1516,13 @@ async def analyze_live_camera_frame(
             reason_code = "LOW_IMAGE_QUALITY"
         if reason_code is None and detected.embedding is None:
             reason_code = "EMBEDDING_EXTRACTION_FAILED"
-        if reason_code is None and detected.embedding is not None:
+        borderline_blur = (
+            reason_code == "IMAGE_TOO_BLURRY"
+            and detected.embedding is not None
+            and detected.quality_score is not None
+            and detected.quality_score >= quality_threshold
+        )
+        if (reason_code is None or borderline_blur) and detected.embedding is not None:
             matches_by_member: dict[str, tuple[float, Member]] = {}
             for profile, member in profile_rows:
                 if (
@@ -1535,12 +1542,16 @@ async def analyze_live_camera_frame(
                     matches_by_member[member.id] = (score, member)
             matches = sorted(matches_by_member.values(), key=lambda item: item[0], reverse=True)
             if not matches or matches[0][0] < match_threshold:
-                reason_code = "IDENTITY_NOT_FOUND"
+                if reason_code is None:
+                    reason_code = "IDENTITY_NOT_FOUND"
             elif (
                 len(matches) > 1
                 and matches[0][0] - matches[1][0] < settings.face_match_ambiguity_margin
             ):
-                reason_code = "AMBIGUOUS_FACE_MATCH"
+                if reason_code is None:
+                    reason_code = "AMBIGUOUS_FACE_MATCH"
+            elif borderline_blur:
+                candidate_member = matches[0][1]
             else:
                 registration = "REGISTERED"
                 matched_member = matches[0][1]
@@ -1557,6 +1568,14 @@ async def analyze_live_camera_frame(
                         "member_code": matched_member.member_code,
                     }
                     if matched_member
+                    else None
+                ),
+                "candidate_member": (
+                    {
+                        "full_name": candidate_member.full_name,
+                        "member_code": candidate_member.member_code,
+                    }
+                    if candidate_member
                     else None
                 ),
             }

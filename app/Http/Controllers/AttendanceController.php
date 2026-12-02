@@ -202,7 +202,7 @@ class AttendanceController extends Controller
                 ], 422);
             }
 
-            $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates);
+            $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates, true);
             $analysis = $selectedFrame['analysis'];
             $frameDiagnostics = $selectedFrame['frame_diagnostics'];
 

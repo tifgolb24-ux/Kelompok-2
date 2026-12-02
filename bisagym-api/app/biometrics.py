@@ -264,9 +264,15 @@ class OpenCvSFaceEngine:
                 return FrameAnalysisResult(width, height, errors=["TOO_MANY_FACES"])
 
             for face in faces:
-                quality, errors = self._quality(image, face)
+                quality, errors, blur = self._quality(image, face)
                 embedding = None
-                if not errors:
+                borderline_blur = (
+                    errors == ["IMAGE_TOO_BLURRY"]
+                    and blur
+                    >= self.settings.face_blur_threshold
+                    * self.settings.face_blur_consensus_ratio
+                )
+                if not errors or borderline_blur:
                     try:
                         aligned = self.recognizer.alignCrop(image, face)
                         feature = (
@@ -328,7 +334,7 @@ class OpenCvSFaceEngine:
             if count != 1:
                 return RecognitionResult(count, None, None, errors=["MULTIPLE_FACES"])
             face = faces[0]
-            quality, errors = self._quality(image, face)
+            quality, errors, _ = self._quality(image, face)
             if errors:
                 return RecognitionResult(1, quality, None, errors=errors)
             try:
@@ -345,13 +351,13 @@ class OpenCvSFaceEngine:
         embedding = (feature / norm).astype(float).tolist()
         return RecognitionResult(1, quality, None, embedding=embedding)
 
-    def _quality(self, image: Any, face: Any) -> tuple[float, list[str]]:
+    def _quality(self, image: Any, face: Any) -> tuple[float, list[str], float]:
         height, width = image.shape[:2]
         x, y, box_width, box_height = (float(value) for value in face[:4])
         x1, y1 = max(0, int(x)), max(0, int(y))
         x2, y2 = min(width, int(x + box_width)), min(height, int(y + box_height))
         if x2 <= x1 or y2 <= y1:
-            return 0.0, ["INVALID_IMAGE"]
+            return 0.0, ["INVALID_IMAGE"], 0.0
         crop = image[y1:y2, x1:x2]
         gray = self.cv2.cvtColor(crop, self.cv2.COLOR_BGR2GRAY)
         minimum_side = min(box_width, box_height)
@@ -389,7 +395,7 @@ class OpenCvSFaceEngine:
         )
         detector_score = float(face[-1])
         quality = max(0.0, min(1.0, detector_score, size_score, blur_score, exposure_score))
-        return quality, errors
+        return quality, errors, blur
 
     @staticmethod
     def _bounding_box(image: Any, face: Any) -> tuple[int, int, int, int]:
