@@ -204,15 +204,21 @@ class FaceRecognitionApi
 
     /**
      * @param list<string> $imageCandidates
-     * @return array{analysis: array, image: string}
+     * @return array{analysis: array, image: string, frame_diagnostics: list<array{
+     *     frame: int, face_count: int, quality_score: float|null, reason_code: string|null,
+     *     face_width: int|null, face_height: int|null, selected: bool
+     * }>}
      */
     public function analyzeBestLiveCameraFrame(array $imageCandidates): array
     {
         $best = null;
         $bestRank = [-1, -1.0];
+        $bestFrameNumber = null;
         $candidateError = null;
+        $frameDiagnostics = [];
 
         foreach ($imageCandidates as $image) {
+            $frameNumber = count($frameDiagnostics) + 1;
             try {
                 $analysis = $this->analyzeLiveCameraFrame($image);
             } catch (FaceRecognitionApiException $exception) {
@@ -220,18 +226,44 @@ class FaceRecognitionApi
                     throw $exception;
                 }
                 $candidateError ??= $exception;
+                $frameDiagnostics[] = [
+                    'frame' => $frameNumber,
+                    'face_count' => 0,
+                    'quality_score' => null,
+                    'reason_code' => $exception->apiCode ?: 'FRAME_ANALYSIS_FAILED',
+                    'face_width' => null,
+                    'face_height' => null,
+                    'selected' => false,
+                ];
                 continue;
             }
 
             $faces = $analysis['faces'] ?? [];
             $faceCount = count($faces);
+            $face = $faces[0] ?? [];
+            $boundingBox = $face['bounding_box'] ?? [];
+            $frameDiagnostics[] = [
+                'frame' => $frameNumber,
+                'face_count' => $faceCount,
+                'quality_score' => isset($face['quality_score']) ? (float) $face['quality_score'] : null,
+                'reason_code' => $face['reason_code']
+                    ?? ($faceCount === 0 ? 'NO_FACE' : ($faceCount > 1 ? 'MULTIPLE_FACES' : null)),
+                'face_width' => isset($boundingBox['width']) ? (int) $boundingBox['width'] : null,
+                'face_height' => isset($boundingBox['height']) ? (int) $boundingBox['height'] : null,
+                'selected' => false,
+            ];
             $rank = $faceCount === 1
-                ? [2, (float) ($faces[0]['quality_score'] ?? 0)]
+                ? [2, (float) ($face['quality_score'] ?? 0)]
                 : ($faceCount > 1 ? [1, (float) $faceCount] : [0, 0.0]);
 
             if ($rank[0] > $bestRank[0] || ($rank[0] === $bestRank[0] && $rank[1] > $bestRank[1])) {
-                $best = ['analysis' => $analysis, 'image' => $image];
+                $best = [
+                    'analysis' => $analysis,
+                    'image' => $image,
+                    'frame_diagnostics' => $frameDiagnostics,
+                ];
                 $bestRank = $rank;
+                $bestFrameNumber = $frameNumber;
             }
         }
 
@@ -246,6 +278,12 @@ class FaceRecognitionApi
                 'EMPTY_IMAGE',
             );
         }
+
+        foreach ($frameDiagnostics as &$diagnostic) {
+            $diagnostic['selected'] = $diagnostic['frame'] === $bestFrameNumber;
+        }
+        unset($diagnostic);
+        $best['frame_diagnostics'] = $frameDiagnostics;
 
         return $best;
     }

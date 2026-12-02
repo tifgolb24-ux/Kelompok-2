@@ -613,9 +613,29 @@
         }
     });
 
-    function showAlert(message, success = false) {
+    function showAlert(message, success = false, frameDiagnostics = []) {
         alertBox.textContent = message;
         alertBox.className = `mb-4 rounded-lg border px-4 py-3 text-sm ${success ? 'border-green-500/40 bg-green-500/10 text-green-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`;
+        if (frameDiagnostics.length) {
+            const heading = document.createElement('p');
+            heading.className = 'mt-3 border-t border-current/20 pt-2 text-xs font-semibold';
+            heading.textContent = 'Diagnostik frame sementara:';
+            const details = document.createElement('div');
+            details.className = 'mt-1 space-y-0.5 font-mono text-[11px]';
+            frameDiagnostics.forEach((frame) => {
+                const line = document.createElement('p');
+                const score = frame.quality_score === null
+                    ? '-'
+                    : `${Math.round(frame.quality_score * 100)}%`;
+                const size = frame.face_width && frame.face_height
+                    ? `${frame.face_width}x${frame.face_height}px`
+                    : 'n/a';
+                const selected = frame.selected ? ' · dipilih' : '';
+                line.textContent = `Frame ${frame.frame}: ${frame.reason_code || 'OK'} · skor ${score} · wajah ${frame.face_count} (${size})${selected}`;
+                details.append(line);
+            });
+            alertBox.append(heading, details);
+        }
         alertBox.classList.remove('hidden');
     }
 
@@ -699,6 +719,7 @@
         if (!response.ok) {
             const err = new Error(result.message || 'Sampel wajah ditolak.');
             err.code = result.code;
+            err.frameDiagnostics = result.frame_diagnostics || [];
             throw err;
         }
         return result;
@@ -727,6 +748,7 @@
         if (!response.ok) {
             const err = new Error(result.message || 'Sampel wajah ditolak.');
             err.code = result.code;
+            err.frameDiagnostics = result.frame_diagnostics || [];
             throw err;
         }
         return result;
@@ -901,7 +923,7 @@
                 showAlert('Semua pose diterima. Lanjutkan untuk membuat template biometrik.', true);
             }
         } catch (error) {
-            showAlert(faceErrorMessage(error));
+            showAlert(faceErrorMessage(error), false, error.frameDiagnostics || []);
         } finally {
             busy = false;
             captureButton.disabled = false;

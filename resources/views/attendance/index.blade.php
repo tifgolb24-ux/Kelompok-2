@@ -352,6 +352,14 @@
                                     </template>
 
                                     <p class="text-xs mt-2" x-text="kioskResult.message"></p>
+                                    <template x-if="kioskResult.frame_diagnostics && kioskResult.frame_diagnostics.length">
+                                        <div class="mt-3 rounded-lg border border-gray-700 bg-black/40 p-2 text-left">
+                                            <p class="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">Diagnostik frame sementara</p>
+                                            <template x-for="frame in kioskResult.frame_diagnostics" :key="frame.frame">
+                                                <p class="font-mono text-[10px] leading-relaxed text-gray-300" x-text="formatFrameDiagnostic(frame)"></p>
+                                            </template>
+                                        </div>
+                                    </template>
                                 </div>
                             </div>
                         </div>
@@ -577,6 +585,14 @@
                             </template>
 
                             <p class="text-sm text-gray-300" x-text="kioskResult.message"></p>
+                            <template x-if="kioskResult.frame_diagnostics && kioskResult.frame_diagnostics.length">
+                                <div class="rounded-xl border border-gray-700 bg-black/40 p-3 text-left">
+                                    <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Diagnostik frame sementara</p>
+                                    <template x-for="frame in kioskResult.frame_diagnostics" :key="frame.frame">
+                                        <p class="font-mono text-xs leading-relaxed text-gray-300" x-text="formatFrameDiagnostic(frame)"></p>
+                                    </template>
+                                </div>
+                            </template>
                         </div>
                     </template>
                 </div>
@@ -944,6 +960,18 @@
                     this.cameraReady = false;
                 },
 
+                formatFrameDiagnostic(frame) {
+                    const score = frame.quality_score === null
+                        ? '-'
+                        : `${Math.round(frame.quality_score * 100)}%`;
+                    const size = frame.face_width && frame.face_height
+                        ? `${frame.face_width}x${frame.face_height}px`
+                        : 'n/a';
+
+                    const selected = frame.selected ? ' · dipilih' : '';
+                    return `Frame ${frame.frame}: ${frame.reason_code || 'OK'} · skor ${score} · wajah ${frame.face_count} (${size})${selected}`;
+                },
+
                 async captureFrames(video) {
                     const canvas = document.createElement('canvas');
                     canvas.width = video.videoWidth || 640;
@@ -1071,12 +1099,13 @@
                     }
 
                     // Auto dismiss result after 4 seconds
+                    const resultDuration = data.frame_diagnostics?.length ? 8000 : 4000;
                     this.resultTimeout = setTimeout(() => {
                         this.kioskResult = null;
                         if (this.autoScan && this.activeMode === 'face') {
                             this.triggerFaceCheckin();
                         }
-                    }, 4000);
+                    }, resultDuration);
                 },
 
                 prependAttendanceRow(member) {

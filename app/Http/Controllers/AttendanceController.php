@@ -204,6 +204,7 @@ class AttendanceController extends Controller
 
             $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates);
             $analysis = $selectedFrame['analysis'];
+            $frameDiagnostics = $selectedFrame['frame_diagnostics'];
 
             $faces = $analysis['faces'] ?? [];
             if (empty($faces)) {
@@ -212,6 +213,7 @@ class AttendanceController extends Controller
                     'code' => 'NO_FACE',
                     'title' => 'Wajah Tidak Terlihat',
                     'message' => 'Posisikan wajah tepat di dalam bingkai panduan kamera.',
+                    'frame_diagnostics' => $frameDiagnostics,
                 ]);
             }
 
@@ -221,6 +223,7 @@ class AttendanceController extends Controller
                     'code' => 'MULTIPLE_FACES',
                     'title' => 'Terdeteksi Banyak Wajah',
                     'message' => 'Pastikan hanya satu orang yang berada di depan kamera saat check-in.',
+                    'frame_diagnostics' => $frameDiagnostics,
                 ]);
             }
 
@@ -247,6 +250,7 @@ class AttendanceController extends Controller
                     'code' => $reasonCode ?: 'UNREGISTERED',
                     'title' => $title,
                     'message' => $msg,
+                    'frame_diagnostics' => $frameDiagnostics,
                 ]);
             }
 

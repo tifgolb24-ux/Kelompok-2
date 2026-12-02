@@ -127,6 +127,8 @@ class FaceEnrollmentController extends Controller
 
     public function sample(Request $request, Member $member, FaceRecognitionApi $faceApi): JsonResponse
     {
+        $frameDiagnostics = [];
+
         try {
             $validated = $request->validate([
                 'session_id' => ['required', 'string', 'size:36'],
@@ -180,6 +182,7 @@ class FaceEnrollmentController extends Controller
             }
 
             $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates);
+            $frameDiagnostics = $selectedFrame['frame_diagnostics'];
             $result = $faceApi->uploadSample(
                 $validated['session_id'],
                 $validated['pose_type'],
@@ -197,7 +200,26 @@ class FaceEnrollmentController extends Controller
                 'errors' => $exception->errors(),
             ], 422);
         } catch (FaceRecognitionApiException $exception) {
-            return $this->apiError($exception);
+            if (in_array($exception->apiCode, [
+                'FACE_TOO_SMALL',
+                'IMAGE_TOO_BLURRY',
+                'BAD_EXPOSURE',
+                'LOW_IMAGE_QUALITY',
+            ], true)) {
+                foreach ($frameDiagnostics as &$diagnostic) {
+                    if ($diagnostic['selected']) {
+                        $diagnostic['reason_code'] = $exception->apiCode;
+                    } elseif (in_array($diagnostic['reason_code'], [
+                        'IDENTITY_NOT_FOUND',
+                        'AMBIGUOUS_FACE_MATCH',
+                    ], true)) {
+                        $diagnostic['reason_code'] = null;
+                    }
+                }
+                unset($diagnostic);
+            }
+
+            return $this->apiError($exception, $frameDiagnostics);
         }
     }
 
@@ -265,7 +287,10 @@ class FaceEnrollmentController extends Controller
         }
     }
 
-    private function apiError(FaceRecognitionApiException $exception): JsonResponse
+    private function apiError(
+        FaceRecognitionApiException $exception,
+        array $frameDiagnostics = [],
+    ): JsonResponse
     {
         if ($exception->status >= 500) {
             Log::warning('Face enrollment API request failed.', [
@@ -274,9 +299,14 @@ class FaceEnrollmentController extends Controller
             ]);
         }
 
-        return response()->json([
+        $payload = [
             'message' => $exception->getMessage(),
             'code' => $exception->apiCode,
-        ], $exception->status);
+        ];
+        if ($frameDiagnostics !== []) {
+            $payload['frame_diagnostics'] = $frameDiagnostics;
+        }
+
+        return response()->json($payload, $exception->status);
     }
 }
