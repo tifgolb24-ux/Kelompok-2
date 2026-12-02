@@ -635,10 +635,10 @@
             return 'Wajah terlalu jauh dari kamera. Silakan mendekat hingga wajah memenuhi bingkai panduan.';
         }
         if (['LOW_QUALITY', 'LOW_IMAGE_QUALITY', 'IMAGE_QUALITY_TOO_LOW', 'QUALITY_TOO_LOW', 'IMAGE_TOO_BLURRY'].includes(code)) {
-            return 'Kualitas foto belum memenuhi standar (kurang fokus atau buram). Jaga kepala dan kamera tetap stabil.';
+            return 'Beberapa frame sudah dicoba, tetapi belum ada yang cukup jelas. Jaga kepala dan kamera tetap stabil; bila masih buram, tambahkan cahaya dari arah depan.';
         }
         if (['BAD_EXPOSURE'].includes(code)) {
-            return 'Pencahayaan wajah kurang optimal (terlalu gelap atau terlalu silau). Hindari lampu tepat di belakang kepala (backlight).';
+            return 'Pencahayaan wajah kurang optimal. Tambahkan cahaya dari arah depan dan hindari lampu terang tepat di belakang kepala.';
         }
         if (['INCONSISTENT_ENROLLMENT_SAMPLES'].includes(code)) {
             return 'Sampel pose wajah tidak konsisten (terlihat seperti orang berbeda). Pastikan orang yang sama pada setiap pose lalu ulangi.';
@@ -682,14 +682,18 @@
         return result;
     }
 
-    async function postImage(pose, image) {
+    async function postImages(pose, images) {
         const url = new URL(root.dataset.sampleUrl, window.location.origin);
         url.searchParams.set('session_id', sessionId);
         url.searchParams.set('pose_type', pose);
+        const formData = new FormData();
+        images.forEach((image, index) => {
+            formData.append('frames[]', image, `enrollment-${index + 1}.jpg`);
+        });
         const response = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'image/jpeg', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
-            body: image,
+            headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+            body: formData,
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) {
@@ -730,8 +734,8 @@
 
     async function submitSample(pose) {
         if (cameraSource === 'webcam') {
-            const blob = await captureImage();
-            return await postImage(pose, blob);
+            const frames = await captureImages();
+            return await postImages(pose, frames);
         } else {
             const captureUrl = getEsp32CaptureUrl();
             if (!captureUrl) throw new Error('Alamat IP ESP32-CAM belum diisi.');
@@ -791,20 +795,27 @@
         }
     }
 
-    async function captureImage() {
+    async function captureImages() {
         if (!stream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) {
             throw new Error('Kamera belum siap. Tunggu gambar kamera muncul lalu coba lagi.');
         }
         const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+        const scale = Math.min(1, 1280 / video.videoWidth, 720 / video.videoHeight);
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Gambar kamera tidak dapat diproses.');
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95));
-        if (!(blob instanceof Blob) || !blob.size) throw new Error('Gambar kamera kosong. Coba ambil ulang.');
-        if (blob.size > 5000000) throw new Error('Ukuran gambar melebihi 5 MB. Atur kamera ke resolusi lebih rendah.');
-        return blob;
+
+        const images = [];
+        for (let attempt = 0; attempt < 3; attempt++) {
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+            if (!(blob instanceof Blob) || !blob.size) throw new Error('Gambar kamera kosong. Coba ambil ulang.');
+            if (blob.size > 5000000) throw new Error('Ukuran gambar melebihi 5 MB. Atur kamera ke resolusi lebih rendah.');
+            images.push(blob);
+            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 180));
+        }
+        return images;
     }
 
     startButton.addEventListener('click', async () => {

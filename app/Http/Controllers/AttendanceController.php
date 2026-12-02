@@ -156,14 +156,30 @@ class AttendanceController extends Controller
     public function faceCheckin(Request $request, FaceRecognitionApi $faceApi): JsonResponse
     {
         try {
-            $imageBytes = null;
-            if ($request->hasFile('frame')) {
-                $imageBytes = file_get_contents($request->file('frame')->getRealPath());
+            $imageCandidates = [];
+            if ($request->hasFile('frames')) {
+                $request->validate([
+                    'frames' => ['array', 'min:2', 'max:4'],
+                    'frames.*' => ['required', 'file', 'mimetypes:image/jpeg', 'max:5120'],
+                ]);
+                foreach ($request->file('frames') as $frame) {
+                    $imageCandidates[] = file_get_contents($frame->getRealPath());
+                }
+            } elseif ($request->hasFile('frame')) {
+                $imageCandidates[] = file_get_contents($request->file('frame')->getRealPath());
             } elseif ($request->filled('image')) {
-                $imageBytes = base64_decode(preg_replace('#^data:image/\w+;base64,#i', '', (string) $request->input('image')));
+                $imageCandidates[] = base64_decode(preg_replace('#^data:image/\w+;base64,#i', '', (string) $request->input('image')));
             } elseif ($request->filled('esp32_url')) {
-                $imageBytes = $this->fetchEsp32Frame($request->input('esp32_url'));
-                if (! $imageBytes) {
+                for ($attempt = 0; $attempt < 3; $attempt++) {
+                    $image = $this->fetchEsp32Frame($request->input('esp32_url'));
+                    if ($image) {
+                        $imageCandidates[] = $image;
+                    }
+                    if ($attempt < 2) {
+                        usleep(200_000);
+                    }
+                }
+                if ($imageCandidates === []) {
                     return response()->json([
                         'decision' => 'DENY',
                         'code' => 'ESP32_UNREACHABLE',
@@ -172,10 +188,12 @@ class AttendanceController extends Controller
                     ], 422);
                 }
             } elseif ($request->getContent() !== '' && ! in_array($request->getContent(), ['{}', '[]'], true)) {
-                $imageBytes = $request->getContent();
+                $imageCandidates[] = $request->getContent();
             }
 
-            if (! $imageBytes || strlen($imageBytes) < 50) {
+            if ($imageCandidates === [] || collect($imageCandidates)->contains(
+                fn ($image) => ! is_string($image) || strlen($image) < 50
+            )) {
                 return response()->json([
                     'decision' => 'DENY',
                     'code' => 'EMPTY_IMAGE',
@@ -184,7 +202,8 @@ class AttendanceController extends Controller
                 ], 422);
             }
 
-            $analysis = $faceApi->analyzeLiveCameraFrame($imageBytes);
+            $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates);
+            $analysis = $selectedFrame['analysis'];
 
             $faces = $analysis['faces'] ?? [];
             if (empty($faces)) {
@@ -211,14 +230,22 @@ class AttendanceController extends Controller
 
             if ($registration !== 'REGISTERED' || empty($detected['member'])) {
                 $msg = 'Wajah belum terdaftar di sistem gym. Silakan hubungi kasir/staf untuk mendaftarkan wajah.';
-                if ($reasonCode === 'LOW_IMAGE_QUALITY' || $reasonCode === 'FACE_TOO_SMALL') {
-                    $msg = 'Foto wajah kurang jelas atau terlalu jauh. Silakan mendekat ke kamera.';
+                $title = 'Wajah Belum Terdaftar';
+                if ($reasonCode === 'FACE_TOO_SMALL') {
+                    $title = 'Wajah Terlalu Jauh';
+                    $msg = 'Mendekat sedikit ke kamera hingga wajah memenuhi bingkai.';
+                } elseif ($reasonCode === 'BAD_EXPOSURE') {
+                    $title = 'Pencahayaan Kurang';
+                    $msg = 'Tambahkan cahaya dari arah depan wajah dan hindari lampu terang di belakang.';
+                } elseif (in_array($reasonCode, ['LOW_IMAGE_QUALITY', 'IMAGE_TOO_BLURRY'], true)) {
+                    $title = 'Foto Belum Fokus';
+                    $msg = 'Sistem sudah mencoba beberapa frame. Jaga kepala dan kamera tetap stabil; jika masih buram, tambahkan cahaya dari arah depan.';
                 }
 
                 return response()->json([
                     'decision' => 'DENY',
                     'code' => $reasonCode ?: 'UNREGISTERED',
-                    'title' => 'Wajah Belum Terdaftar',
+                    'title' => $title,
                     'message' => $msg,
                 ]);
             }

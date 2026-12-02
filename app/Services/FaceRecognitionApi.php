@@ -202,6 +202,54 @@ class FaceRecognitionApi
         );
     }
 
+    /**
+     * @param list<string> $imageCandidates
+     * @return array{analysis: array, image: string}
+     */
+    public function analyzeBestLiveCameraFrame(array $imageCandidates): array
+    {
+        $best = null;
+        $bestRank = [-1, -1.0];
+        $candidateError = null;
+
+        foreach ($imageCandidates as $image) {
+            try {
+                $analysis = $this->analyzeLiveCameraFrame($image);
+            } catch (FaceRecognitionApiException $exception) {
+                if ($exception->status !== 422) {
+                    throw $exception;
+                }
+                $candidateError ??= $exception;
+                continue;
+            }
+
+            $faces = $analysis['faces'] ?? [];
+            $faceCount = count($faces);
+            $rank = $faceCount === 1
+                ? [2, (float) ($faces[0]['quality_score'] ?? 0)]
+                : ($faceCount > 1 ? [1, (float) $faceCount] : [0, 0.0]);
+
+            if ($rank[0] > $bestRank[0] || ($rank[0] === $bestRank[0] && $rank[1] > $bestRank[1])) {
+                $best = ['analysis' => $analysis, 'image' => $image];
+                $bestRank = $rank;
+            }
+        }
+
+        if ($best === null) {
+            if ($candidateError !== null) {
+                throw $candidateError;
+            }
+
+            throw new FaceRecognitionApiException(
+                'Tidak ada frame kamera yang dapat dianalisis.',
+                422,
+                'EMPTY_IMAGE',
+            );
+        }
+
+        return $best;
+    }
+
     public function getBranches(): array
     {
         return $this->request('GET', '/branches')['items'] ?? [];

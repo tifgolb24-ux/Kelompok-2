@@ -132,6 +132,8 @@ class FaceEnrollmentController extends Controller
                 'session_id' => ['required', 'string', 'size:36'],
                 'pose_type' => ['required', 'in:FRONT,LEFT,RIGHT'],
                 'esp32_url' => ['nullable', 'string'],
+                'frames' => ['sometimes', 'array', 'min:2', 'max:4'],
+                'frames.*' => ['required', 'file', 'mimetypes:image/jpeg', 'max:5120'],
             ]);
 
             if ($member->face_enrollment_status !== 'IN_PROGRESS'
@@ -141,29 +143,47 @@ class FaceEnrollmentController extends Controller
                 ], 409);
             }
 
-            $image = null;
-            if ($request->filled('esp32_url')) {
-                $image = $this->fetchEsp32Frame($request->input('esp32_url'));
-                if (! $image) {
+            $imageCandidates = [];
+            if ($request->hasFile('frames')) {
+                foreach ($request->file('frames') as $frame) {
+                    $imageCandidates[] = file_get_contents($frame->getRealPath());
+                }
+            } elseif ($request->filled('esp32_url')) {
+                for ($attempt = 0; $attempt < 3; $attempt++) {
+                    $image = $this->fetchEsp32Frame($request->input('esp32_url'));
+                    if ($image) {
+                        $imageCandidates[] = $image;
+                    }
+                    if ($attempt < 2) {
+                        usleep(200_000);
+                    }
+                }
+                if ($imageCandidates === []) {
                     return response()->json([
                         'message' => 'Gagal mengambil gambar dari ESP32-CAM. Pastikan modul menyala dan alamat IP benar.',
                         'code' => 'CAMERA_CAPTURE_FAILED',
                     ], 422);
                 }
             } else {
-                $image = $request->getContent();
+                $imageCandidates[] = $request->getContent();
             }
 
-            if ($image === '' || strlen($image) > 5_000_000 || strlen($image) < 100) {
+            if ($imageCandidates === [] || collect($imageCandidates)->contains(
+                fn ($image) => ! is_string($image)
+                    || $image === ''
+                    || strlen($image) > 5_000_000
+                    || strlen($image) < 100
+            )) {
                 return response()->json([
                     'message' => 'Gambar kosong atau melebihi batas ukuran 5 MB.',
                 ], 422);
             }
 
+            $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates);
             $result = $faceApi->uploadSample(
                 $validated['session_id'],
                 $validated['pose_type'],
-                $image,
+                $selectedFrame['image'],
             );
 
             return response()->json([

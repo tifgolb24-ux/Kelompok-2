@@ -944,6 +944,25 @@
                     this.cameraReady = false;
                 },
 
+                async captureFrames(video) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = video.videoWidth || 640;
+                    canvas.height = video.videoHeight || 480;
+                    const context = canvas.getContext('2d');
+                    if (!context) throw new Error('Gambar kamera tidak dapat diproses.');
+
+                    const frames = [];
+                    for (let attempt = 0; attempt < 3; attempt++) {
+                        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+                        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+                        if (!blob) throw new Error('Kamera gagal mengambil gambar. Coba lagi.');
+                        frames.push(blob);
+                        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 180));
+                    }
+
+                    return frames;
+                },
+
                 async triggerFaceCheckin() {
                     if (this.scanning) return;
 
@@ -955,24 +974,21 @@
                         }
 
                         this.scanning = true;
-
-                        // Capture frame via canvas
-                        const canvas = document.createElement('canvas');
-                        canvas.width = video.videoWidth || 640;
-                        canvas.height = video.videoHeight || 480;
-                        const ctx = canvas.getContext('2d');
-                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-                        canvas.toBlob(async (blob) => {
-                            if (!blob) {
-                                this.scanning = false;
-                                return;
-                            }
-
+                        try {
+                            const frames = await this.captureFrames(video);
                             const formData = new FormData();
-                            formData.append('frame', blob, 'checkin.jpg');
+                            frames.forEach((frame, index) => {
+                                formData.append('frames[]', frame, `checkin-${index + 1}.jpg`);
+                            });
                             await this.sendCheckinRequest(formData);
-                        }, 'image/jpeg', 0.88);
+                        } catch (err) {
+                            this.scanning = false;
+                            this.handleCheckinResult({
+                                decision: 'DENY',
+                                title: 'Kamera Belum Siap',
+                                message: err.message || 'Gagal mengambil gambar. Coba lagi.'
+                            });
+                        }
 
                     } else {
                         // ESP32-CAM Source

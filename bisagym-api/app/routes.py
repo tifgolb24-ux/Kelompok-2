@@ -1548,6 +1548,7 @@ async def analyze_live_camera_frame(
         response_faces.append(
             {
                 "bounding_box": {"x": x, "y": y, "width": width, "height": height},
+                "quality_score": detected.quality_score,
                 "registration": registration,
                 "reason_code": reason_code,
                 "member": (
