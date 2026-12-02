@@ -863,8 +863,8 @@
                     try {
                         this.stream = await navigator.mediaDevices.getUserMedia({
                             video: {
-                                width: { ideal: 640 },
-                                height: { ideal: 480 },
+                                width: { ideal: 1280 },
+                                height: { ideal: 720 },
                                 facingMode: 'user'
                             },
                             audio: false
@@ -980,12 +980,12 @@
                     if (!context) throw new Error('Gambar kamera tidak dapat diproses.');
 
                     const frames = [];
-                    for (let attempt = 0; attempt < 3; attempt++) {
+                    for (let attempt = 0; attempt < 8; attempt++) {
                         context.drawImage(video, 0, 0, canvas.width, canvas.height);
                         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
                         if (!blob) throw new Error('Kamera gagal mengambil gambar. Coba lagi.');
                         frames.push(blob);
-                        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 180));
+                        if (attempt < 7) await new Promise(resolve => setTimeout(resolve, 180));
                     }
 
                     return frames;

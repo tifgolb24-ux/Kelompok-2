@@ -134,7 +134,7 @@ class FaceEnrollmentController extends Controller
                 'session_id' => ['required', 'string', 'size:36'],
                 'pose_type' => ['required', 'in:FRONT,LEFT,RIGHT'],
                 'esp32_url' => ['nullable', 'string'],
-                'frames' => ['sometimes', 'array', 'min:2', 'max:4'],
+                'frames' => ['sometimes', 'array', 'min:2', 'max:8'],
                 'frames.*' => ['required', 'file', 'mimetypes:image/jpeg', 'max:5120'],
             ]);
 
@@ -151,12 +151,12 @@ class FaceEnrollmentController extends Controller
                     $imageCandidates[] = file_get_contents($frame->getRealPath());
                 }
             } elseif ($request->filled('esp32_url')) {
-                for ($attempt = 0; $attempt < 3; $attempt++) {
+                for ($attempt = 0; $attempt < 8; $attempt++) {
                     $image = $this->fetchEsp32Frame($request->input('esp32_url'));
                     if ($image) {
                         $imageCandidates[] = $image;
                     }
-                    if ($attempt < 2) {
+                    if ($attempt < 7) {
                         usleep(200_000);
                     }
                 }

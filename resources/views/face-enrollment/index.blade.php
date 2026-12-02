@@ -829,13 +829,13 @@
         if (!context) throw new Error('Gambar kamera tidak dapat diproses.');
 
         const images = [];
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 8; attempt++) {
             context.drawImage(video, 0, 0, canvas.width, canvas.height);
             const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
             if (!(blob instanceof Blob) || !blob.size) throw new Error('Gambar kamera kosong. Coba ambil ulang.');
             if (blob.size > 5000000) throw new Error('Ukuran gambar melebihi 5 MB. Atur kamera ke resolusi lebih rendah.');
             images.push(blob);
-            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 180));
+            if (attempt < 7) await new Promise(resolve => setTimeout(resolve, 180));
         }
         return images;
     }

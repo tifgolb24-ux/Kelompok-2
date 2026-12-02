@@ -159,7 +159,7 @@ class AttendanceController extends Controller
             $imageCandidates = [];
             if ($request->hasFile('frames')) {
                 $request->validate([
-                    'frames' => ['array', 'min:2', 'max:4'],
+                    'frames' => ['array', 'min:2', 'max:8'],
                     'frames.*' => ['required', 'file', 'mimetypes:image/jpeg', 'max:5120'],
                 ]);
                 foreach ($request->file('frames') as $frame) {
@@ -170,12 +170,12 @@ class AttendanceController extends Controller
             } elseif ($request->filled('image')) {
                 $imageCandidates[] = base64_decode(preg_replace('#^data:image/\w+;base64,#i', '', (string) $request->input('image')));
             } elseif ($request->filled('esp32_url')) {
-                for ($attempt = 0; $attempt < 3; $attempt++) {
+                for ($attempt = 0; $attempt < 8; $attempt++) {
                     $image = $this->fetchEsp32Frame($request->input('esp32_url'));
                     if ($image) {
                         $imageCandidates[] = $image;
                     }
-                    if ($attempt < 2) {
+                    if ($attempt < 7) {
                         usleep(200_000);
                     }
                 }

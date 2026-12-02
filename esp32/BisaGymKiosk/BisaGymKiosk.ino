@@ -574,6 +574,7 @@ void startWebServer() {
 //  INISIALISASI KAMERA
 // =====================================================================
 bool initCamera() {
+    const bool hasPsram = psramFound();
     camera_config_t config;
     config.ledc_channel = LEDC_CHANNEL_0;
     config.ledc_timer   = LEDC_TIMER_0;
@@ -594,21 +595,12 @@ bool initCamera() {
     config.pin_pwdn     = PWDN_GPIO_NUM;
     config.pin_reset    = RESET_GPIO_NUM;
     config.xclk_freq_hz = 20000000;          // 20 MHz standar official CameraWebServer
-    config.frame_size   = FRAMESIZE_UXGA;    // Init besar dulu, lalu diturunkan ke VGA
+    config.frame_size   = hasPsram ? FRAMESIZE_SVGA : FRAMESIZE_VGA;
     config.pixel_format = PIXFORMAT_JPEG;
-    config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
-    config.fb_location  = CAMERA_FB_IN_PSRAM;
-    config.jpeg_quality = 12;
-    config.fb_count     = 1;
-
-    if (psramFound()) {
-        config.jpeg_quality = 10;
-        config.fb_count     = 2;
-        config.grab_mode    = CAMERA_GRAB_LATEST;
-    } else {
-        config.frame_size   = FRAMESIZE_SVGA;
-        config.fb_location  = CAMERA_FB_IN_DRAM;
-    }
+    config.grab_mode    = hasPsram ? CAMERA_GRAB_LATEST : CAMERA_GRAB_WHEN_EMPTY;
+    config.fb_location  = hasPsram ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
+    config.jpeg_quality = hasPsram ? 10 : 12;
+    config.fb_count     = hasPsram ? 2 : 1;
 
     esp_err_t err = esp_camera_init(&config);
     if (err != ESP_OK) return false;
@@ -620,7 +612,7 @@ bool initCamera() {
             s->set_brightness(s, 1);
             s->set_saturation(s, -2);
         }
-        s->set_framesize(s, FRAMESIZE_VGA);
+        s->set_framesize(s, hasPsram ? FRAMESIZE_SVGA : FRAMESIZE_VGA);
     }
     return true;
 }
