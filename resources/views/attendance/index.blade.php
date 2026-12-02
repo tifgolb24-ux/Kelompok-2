@@ -964,6 +964,9 @@
                     const score = frame.quality_score === null
                         ? '-'
                         : `${Math.round(frame.quality_score * 100)}%`;
+                    const blur = Number.isFinite(frame.blur_ratio)
+                        ? `${Math.round(frame.blur_ratio * 100)}%`
+                        : '-';
                     const size = frame.face_width && frame.face_height
                         ? `${frame.face_width}x${frame.face_height}px`
                         : 'n/a';
@@ -973,7 +976,7 @@
                             ? ` · diterima dari konsensus ${frame.consensus_frames} frame`
                             : ' · dipilih')
                         : '';
-                    return `Frame ${frame.frame}: ${frame.reason_code || 'OK'} · skor ${score} · wajah ${frame.face_count} (${size})${selected}`;
+                    return `Frame ${frame.frame}: ${frame.reason_code || 'OK'} · skor ${score} · fokus ${blur} ambang · wajah ${frame.face_count} (${size})${selected}`;
                 },
 
                 async captureFrames(video) {

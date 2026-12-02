@@ -30,6 +30,7 @@ class DetectedFaceResult:
     quality_score: float | None
     embedding: list[float] | None = None
     errors: list[str] = field(default_factory=list)
+    blur_ratio: float | None = None
 
 
 @dataclass
@@ -297,6 +298,7 @@ class OpenCvSFaceEngine:
                         quality_score=quality,
                         embedding=embedding,
                         errors=errors,
+                        blur_ratio=blur / self.settings.face_blur_threshold,
                     )
                 )
         return FrameAnalysisResult(width, height, faces=results)

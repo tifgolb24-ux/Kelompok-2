@@ -627,11 +627,14 @@
                 const score = frame.quality_score === null
                     ? '-'
                     : `${Math.round(frame.quality_score * 100)}%`;
+                const blur = Number.isFinite(frame.blur_ratio)
+                    ? `${Math.round(frame.blur_ratio * 100)}%`
+                    : '-';
                 const size = frame.face_width && frame.face_height
                     ? `${frame.face_width}x${frame.face_height}px`
                     : 'n/a';
                 const selected = frame.selected ? ' · dipilih' : '';
-                line.textContent = `Frame ${frame.frame}: ${frame.reason_code || 'OK'} · skor ${score} · wajah ${frame.face_count} (${size})${selected}`;
+                line.textContent = `Frame ${frame.frame}: ${frame.reason_code || 'OK'} · skor ${score} · fokus ${blur} ambang · wajah ${frame.face_count} (${size})${selected}`;
                 details.append(line);
             });
             alertBox.append(heading, details);
@@ -912,7 +915,10 @@
             acceptedPoses.push(pose);
             if (poseIndex < requiredPoses.length - 1) {
                 poseIndex += 1;
-                showAlert(`Pose diterima oleh ${result.engine}. Kualitas sampel: ${Math.round(result.quality_score * 100)}%.`, true);
+                const consensus = result.blur_consensus
+                    ? ` Konsensus ${result.accepted_frame_count} frame digunakan.`
+                    : '';
+                showAlert(`Pose diterima oleh ${result.engine}. Kualitas sampel: ${Math.round(result.quality_score * 100)}%.${consensus}`, true);
                 updatePose();
             } else {
                 samplesComplete = true;

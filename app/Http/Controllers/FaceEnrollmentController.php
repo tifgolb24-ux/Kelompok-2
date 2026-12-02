@@ -183,16 +183,18 @@ class FaceEnrollmentController extends Controller
 
             $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates);
             $frameDiagnostics = $selectedFrame['frame_diagnostics'];
-            $result = $faceApi->uploadSample(
+            $result = $faceApi->uploadSampleBatch(
                 $validated['session_id'],
                 $validated['pose_type'],
-                $selectedFrame['image'],
+                $imageCandidates,
             );
 
             return response()->json([
                 'pose_type' => $result['pose_type'],
                 'quality_score' => $result['quality_score'],
                 'engine' => $result['engine'],
+                'accepted_frame_count' => $result['accepted_frame_count'] ?? 1,
+                'blur_consensus' => $result['blur_consensus'] ?? false,
             ]);
         } catch (ValidationException $exception) {
             return response()->json([

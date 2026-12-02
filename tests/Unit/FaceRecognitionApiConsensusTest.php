@@ -106,6 +106,60 @@ class FaceRecognitionApiConsensusTest extends TestCase
         $this->assertSame(3, $selectedDiagnostic['consensus_frames']);
     }
 
+    public function test_frame_selection_breaks_equal_quality_ties_by_sharpness(): void
+    {
+        $clearer = $this->blurryFrame('MEMBER-1');
+        $clearer['faces'][0]['blur_ratio'] = 0.9;
+        $this->configureApi([
+            $this->blurryFrame('MEMBER-1'),
+            $clearer,
+        ]);
+
+        $result = app(FaceRecognitionApi::class)->analyzeBestLiveCameraFrame(
+            ['first-frame', 'sharper-frame'],
+        );
+
+        $this->assertSame('sharper-frame', $result['image']);
+        $this->assertSame(0.9, $result['frame_diagnostics'][1]['blur_ratio']);
+    }
+
+    public function test_enrollment_batch_is_sent_as_multipart_frames(): void
+    {
+        config([
+            'services.bisagym_face.url' => 'https://face.test',
+            'services.bisagym_face.email' => 'staff@example.test',
+            'services.bisagym_face.password' => 'test-password',
+        ]);
+        Cache::flush();
+        $isMultipart = false;
+        $body = null;
+
+        Http::fake(function ($request) use (&$isMultipart, &$body) {
+            if (str_contains($request->url(), '/auth/login')) {
+                return Http::response(['access_token' => 'test-token', 'expires_in' => 600]);
+            }
+            if (str_contains($request->url(), '/samples')) {
+                $isMultipart = $request->isMultipart();
+                $body = $request->body();
+
+                return Http::response(['pose_type' => 'FRONT'], 201);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $result = app(FaceRecognitionApi::class)->uploadSampleBatch(
+            'session-1',
+            'FRONT',
+            ['jpeg-frame-one', 'jpeg-frame-two'],
+        );
+
+        $this->assertSame('FRONT', $result['pose_type']);
+        $this->assertTrue($isMultipart);
+        $this->assertStringContainsString('frames[]', $body);
+        $this->assertStringContainsString('jpeg-frame-two', $body);
+    }
+
     /**
      * @param list<array<string, mixed>> $responses
      */
@@ -145,6 +199,7 @@ class FaceRecognitionApiConsensusTest extends TestCase
             'faces' => [[
                 'bounding_box' => ['x' => 60, 'y' => 70, 'width' => 160, 'height' => 210],
                 'quality_score' => 0.70,
+                'blur_ratio' => 0.60,
                 'registration' => 'UNREGISTERED',
                 'reason_code' => 'IMAGE_TOO_BLURRY',
                 'member' => null,

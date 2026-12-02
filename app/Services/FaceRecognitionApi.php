@@ -161,6 +161,26 @@ class FaceRecognitionApi
         );
     }
 
+    /**
+     * @param list<string> $images
+     */
+    public function uploadSampleBatch(string $sessionId, string $pose, array $images): array
+    {
+        $attachments = [];
+        foreach ($images as $index => $image) {
+            $attachments[] = [
+                'contents' => $image,
+                'filename' => 'enrollment-'.($index + 1).'.jpg',
+            ];
+        }
+
+        return $this->request(
+            'POST',
+            '/enrollments/sessions/'.$sessionId.'/samples?'.http_build_query(['pose_type' => $pose]),
+            attachments: $attachments,
+        );
+    }
+
     public function completeEnrollment(string $sessionId): array
     {
         return $this->request('POST', "/enrollments/sessions/{$sessionId}/complete");
@@ -209,7 +229,8 @@ class FaceRecognitionApi
      * @param list<string> $imageCandidates
      * @return array{analysis: array, image: string, frame_diagnostics: list<array{
      *     frame: int, face_count: int, quality_score: float|null, reason_code: string|null,
-     *     face_width: int|null, face_height: int|null, selected: bool, consensus_frames?: int
+     *     blur_ratio: float|null, face_width: int|null, face_height: int|null,
+     *     selected: bool, consensus_frames?: int
      * }>}
      */
     public function analyzeBestLiveCameraFrame(
@@ -243,6 +264,7 @@ class FaceRecognitionApi
                     'frame' => $frameNumber,
                     'face_count' => 0,
                     'quality_score' => null,
+                    'blur_ratio' => null,
                     'reason_code' => $exception->apiCode ?: 'FRAME_ANALYSIS_FAILED',
                     'face_width' => null,
                     'face_height' => null,
@@ -259,6 +281,7 @@ class FaceRecognitionApi
                 'frame' => $frameNumber,
                 'face_count' => $faceCount,
                 'quality_score' => isset($face['quality_score']) ? (float) $face['quality_score'] : null,
+                'blur_ratio' => isset($face['blur_ratio']) ? (float) $face['blur_ratio'] : null,
                 'reason_code' => $face['reason_code']
                     ?? ($faceCount === 0 ? 'NO_FACE' : ($faceCount > 1 ? 'MULTIPLE_FACES' : null)),
                 'face_width' => isset($boundingBox['width']) ? (int) $boundingBox['width'] : null,
@@ -266,8 +289,12 @@ class FaceRecognitionApi
                 'selected' => false,
             ];
             $rank = $faceCount === 1
-                ? [2, (float) ($face['quality_score'] ?? 0)]
-                : ($faceCount > 1 ? [1, (float) $faceCount] : [0, 0.0]);
+                ? [
+                    2,
+                    (float) ($face['quality_score'] ?? 0),
+                    (float) ($face['blur_ratio'] ?? 0),
+                ]
+                : ($faceCount > 1 ? [1, (float) $faceCount, 0.0] : [0, 0.0, 0.0]);
 
             if ($faceCount === 1) {
                 $qualityScore = (float) ($face['quality_score'] ?? 0);
@@ -309,7 +336,11 @@ class FaceRecognitionApi
                 }
             }
 
-            if ($rank[0] > $bestRank[0] || ($rank[0] === $bestRank[0] && $rank[1] > $bestRank[1])) {
+            if ($rank[0] > $bestRank[0]
+                || ($rank[0] === $bestRank[0] && $rank[1] > $bestRank[1])
+                || ($rank[0] === $bestRank[0]
+                    && $rank[1] === $bestRank[1]
+                    && $rank[2] > ($bestRank[2] ?? -1.0))) {
                 $best = [
                     'analysis' => $analysis,
                     'image' => $image,
@@ -421,7 +452,13 @@ class FaceRecognitionApi
         );
     }
 
-    private function request(string $method, string $path, array|string|null $body = null, ?string $contentType = null): array
+    private function request(
+        string $method,
+        string $path,
+        array|string|null $body = null,
+        ?string $contentType = null,
+        array $attachments = [],
+    ): array
     {
         $cacheKey = 'bisagym-face-api-token-'.sha1((string) config('services.bisagym_face.email'));
         $encryptedToken = Cache::get($cacheKey);
@@ -439,10 +476,17 @@ class FaceRecognitionApi
             $token = $this->login($cacheKey);
         }
 
-        $response = $this->send($method, $path, $token, $body, $contentType);
+        $response = $this->send($method, $path, $token, $body, $contentType, $attachments);
         if ($response->status() === 401) {
             Cache::forget($cacheKey);
-            $response = $this->send($method, $path, $this->login($cacheKey), $body, $contentType);
+            $response = $this->send(
+                $method,
+                $path,
+                $this->login($cacheKey),
+                $body,
+                $contentType,
+                $attachments,
+            );
         }
 
         if (! $response->successful()) {
@@ -507,11 +551,21 @@ class FaceRecognitionApi
         string $token,
         array|string|null $body,
         ?string $contentType,
+        array $attachments = [],
     ): Response {
         $request = Http::acceptJson()
             ->withToken($token)
             ->connectTimeout(3)
             ->timeout(20);
+
+        foreach ($attachments as $index => $attachment) {
+            $request = $request->attach(
+                'frames[]',
+                $attachment['contents'],
+                $attachment['filename'] ?? 'enrollment-'.($index + 1).'.jpg',
+                ['Content-Type' => 'image/jpeg'],
+            );
+        }
 
         if (is_string($body)) {
             $request = $request->withBody($body, $contentType ?? 'application/octet-stream');
@@ -522,11 +576,13 @@ class FaceRecognitionApi
         try {
             $url = $this->baseUrl().'/api/v1'.$path;
 
-            return $body === null
+            return $attachments !== []
+                ? $request->send($method, $url, ['multipart' => []])
+                : ($body === null
                 ? $request->send($method, $url)
                 : (is_array($body)
                     ? $request->send($method, $url, ['json' => $body])
-                    : $request->send($method, $url));
+                    : $request->send($method, $url)));
         } catch (ConnectionException $exception) {
             throw new FaceRecognitionApiException(
                 'API biometrik tidak dapat dihubungi. Pastikan service biometrik (bisagym-api) berjalan.',

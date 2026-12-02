@@ -43,7 +43,12 @@ class DeterministicSFaceEngine:
             return FrameAnalysisResult(640, 480)
         if image_bytes == b"malformed":
             return FrameAnalysisResult(None, None, errors=["INVALID_IMAGE"])
-        if image_bytes == b"borderline-face":
+        if b"borderline-face" in image_bytes:
+            embedding = (
+                [0.0, 1.0, 0.0, 0.0]
+                if image_bytes.endswith(b"-other")
+                else [1.0, 0.0, 0.0, 0.0]
+            )
             return FrameAnalysisResult(
                 640,
                 480,
@@ -51,8 +56,23 @@ class DeterministicSFaceEngine:
                     DetectedFaceResult(
                         (60, 70, 160, 210),
                         0.70,
-                        [1.0, 0.0, 0.0, 0.0],
+                        embedding,
                         ["IMAGE_TOO_BLURRY"],
+                        0.60,
+                    )
+                ],
+            )
+        if b"severe-blur" in image_bytes:
+            return FrameAnalysisResult(
+                640,
+                480,
+                faces=[
+                    DetectedFaceResult(
+                        (60, 70, 160, 210),
+                        0.70,
+                        None,
+                        ["IMAGE_TOO_BLURRY"],
+                        0.40,
                     )
                 ],
             )
@@ -456,3 +476,62 @@ def test_live_camera_does_not_return_candidate_for_non_blur_quality_errors(real_
     assert face["registration"] == "UNREGISTERED"
     assert face["reason_code"] == "BAD_EXPOSURE"
     assert face["candidate_member"] is None
+
+
+def test_enrollment_accepts_borderline_blur_only_with_three_consistent_frames(real_client):
+    client, _, _ = real_client
+    headers = admin_headers(client)
+    _, session = create_enrollment(client, headers)
+    files = [
+        ("frames[]", (f"frame-{index}.jpg", b"\xff\xd8\xffborderline-face-"+str(index).encode(), "image/jpeg"))
+        for index in range(3)
+    ]
+
+    response = client.post(
+        f"/api/v1/enrollments/sessions/{session['id']}/samples?pose_type=FRONT",
+        headers=headers,
+        files=files,
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["blur_consensus"] is True
+    assert response.json()["accepted_frame_count"] == 3
+    assert response.json()["quality_score"] == pytest.approx(0.70)
+
+
+def test_enrollment_rejects_severe_blur_and_conflicting_frame_groups(real_client):
+    client, _, _ = real_client
+    headers = admin_headers(client)
+    _, session = create_enrollment(client, headers)
+    severe_blur_files = [
+        ("frames[]", (f"severe-{index}.jpg", b"\xff\xd8\xffsevere-blur-"+str(index).encode(), "image/jpeg"))
+        for index in range(3)
+    ]
+
+    severe_response = client.post(
+        f"/api/v1/enrollments/sessions/{session['id']}/samples?pose_type=FRONT",
+        headers=headers,
+        files=severe_blur_files,
+    )
+    assert severe_response.status_code == 422
+    assert severe_response.json()["error"]["code"] == "IMAGE_TOO_BLURRY"
+
+    conflicting_files = [
+        (
+            "frames[]",
+            (
+                f"conflicting-{index}.jpg",
+                b"\xff\xd8\xffborderline-face-"+str(index).encode()
+                + (b"-other" if index >= 3 else b""),
+                "image/jpeg",
+            ),
+        )
+        for index in range(6)
+    ]
+    conflicting_response = client.post(
+        f"/api/v1/enrollments/sessions/{session['id']}/samples?pose_type=FRONT",
+        headers=headers,
+        files=conflicting_files,
+    )
+    assert conflicting_response.status_code == 422
+    assert conflicting_response.json()["error"]["code"] == "IMAGE_TOO_BLURRY"

@@ -101,6 +101,13 @@ class Settings(BaseSettings):
             raise ValueError("face_match_threshold must be greater than zero")
         return value
 
+    @field_validator("face_blur_threshold")
+    @classmethod
+    def positive_blur_threshold(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("face_blur_threshold must be greater than zero")
+        return value
+
     @field_validator("face_blur_consensus_ratio")
     @classmethod
     def positive_blur_consensus_ratio(cls, value: float) -> float:
