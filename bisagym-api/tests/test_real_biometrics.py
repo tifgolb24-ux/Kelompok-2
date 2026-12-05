@@ -238,6 +238,68 @@ def test_raw_enrollment_is_mode_checked_and_descriptors_are_transient(real_clien
         assert profile is not None and profile.embedding_dimension == 4
 
 
+def test_face_cannot_be_enrolled_under_new_member_until_old_profile_is_deleted(real_client):
+    client, _, _ = real_client
+    headers = admin_headers(client)
+    original_member, original_session = create_enrollment(client, headers)
+    for pose in ("FRONT", "LEFT", "RIGHT"):
+        sample = client.post(
+            f"/api/v1/enrollments/sessions/{original_session['id']}/samples?pose_type={pose}",
+            headers={**headers, "Content-Type": "image/jpeg"},
+            content=b"face-one",
+        )
+        assert sample.status_code == 201, sample.text
+    completed = client.post(
+        f"/api/v1/enrollments/sessions/{original_session['id']}/complete",
+        headers=headers,
+    )
+    assert completed.status_code == 200, completed.text
+
+    revoked = client.delete(
+        f"/api/v1/members/{original_member['id']}/face-profile",
+        headers=headers,
+        params={"reason": "Member requested removal"},
+    )
+    assert revoked.status_code == 204
+
+    _, duplicate_session = create_enrollment(client, headers)
+    for pose in ("FRONT", "LEFT", "RIGHT"):
+        sample = client.post(
+            f"/api/v1/enrollments/sessions/{duplicate_session['id']}/samples?pose_type={pose}",
+            headers={**headers, "Content-Type": "image/jpeg"},
+            content=b"face-one",
+        )
+        assert sample.status_code == 201, sample.text
+
+    duplicate = client.post(
+        f"/api/v1/enrollments/sessions/{duplicate_session['id']}/complete",
+        headers=headers,
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "DUPLICATE_BIOMETRIC_REVIEW_REQUIRED"
+
+    with SessionLocal() as db:
+        profile = db.scalar(
+            select(FaceProfile).where(FaceProfile.member_id == original_member["id"])
+        )
+        assert profile is not None and profile.revoked_at is not None
+        samples = db.scalars(
+            select(FaceEnrollmentSample).where(
+                FaceEnrollmentSample.face_profile_id == profile.id
+            )
+        ).all()
+        for sample in samples:
+            db.delete(sample)
+        db.delete(profile)
+        db.commit()
+
+    completed_after_delete = client.post(
+        f"/api/v1/enrollments/sessions/{duplicate_session['id']}/complete",
+        headers=headers,
+    )
+    assert completed_after_delete.status_code == 200, completed_after_delete.text
+
+
 def test_raw_checkin_scopes_models_and_does_not_fabricate_liveness(real_client):
     client, settings, engine = real_client
     headers = admin_headers(client)

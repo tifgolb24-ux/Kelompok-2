@@ -1518,24 +1518,16 @@ def complete_enrollment(
                 )
     embedding = engine.create_profile(descriptors)
     existing_profiles = db.scalars(
-        select(FaceProfile)
-        .join(Member, Member.id == FaceProfile.member_id)
-        .where(
-            Member.branch_id == member.branch_id,
-            FaceProfile.revoked_at.is_(None),
-            FaceProfile.enrollment_status == "ACTIVE",
+        select(FaceProfile).where(
             FaceProfile.model_name == engine.model_name,
             FaceProfile.model_version == engine.model_version,
             FaceProfile.embedding_dimension == engine.dimension,
         )
     ).all()
     for existing in existing_profiles:
-        existing_member = db.get(Member, existing.member_id)
-        if (
-            existing_member
-            and existing.member_id != member.id
-            and cosine_similarity(embedding, existing.embedding) >= 0.98
-        ):
+        if existing.member_id != member.id and cosine_similarity(
+            embedding, existing.embedding
+        ) >= 0.98:
             raise conflict(
                 "DUPLICATE_BIOMETRIC_REVIEW_REQUIRED",
                 "A similar profile exists and requires administrator review.",
