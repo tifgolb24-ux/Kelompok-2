@@ -1527,7 +1527,7 @@ def complete_enrollment(
     for existing in existing_profiles:
         if existing.member_id != member.id and cosine_similarity(
             embedding, existing.embedding
-        ) >= 0.98:
+        ) >= settings.face_match_threshold:
             raise conflict(
                 "DUPLICATE_BIOMETRIC_REVIEW_REQUIRED",
                 "A similar profile exists and requires administrator review.",

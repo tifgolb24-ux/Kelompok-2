@@ -254,6 +254,13 @@ def test_face_cannot_be_enrolled_under_new_member_until_old_profile_is_deleted(r
         headers=headers,
     )
     assert completed.status_code == 200, completed.text
+    with SessionLocal() as db:
+        profile = db.scalar(
+            select(FaceProfile).where(FaceProfile.member_id == original_member["id"])
+        )
+        assert profile is not None
+        profile.embedding = [0.8, 0.6, 0.0, 0.0]
+        db.commit()
 
     revoked = client.delete(
         f"/api/v1/members/{original_member['id']}/face-profile",
