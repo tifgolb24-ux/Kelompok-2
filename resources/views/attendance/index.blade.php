@@ -341,13 +341,6 @@
                             <span x-text="scanning ? 'Sedang Memverifikasi...' : 'Mulai Check-in Wajah'"></span>
                         </button>
 
-                        <button type="button" @click="connectBuzzer()" :disabled="buzzerConnecting || buzzerConnected"
-                            class="w-full bg-dark hover:bg-gray-800 disabled:opacity-50 text-gray-200 font-semibold py-2.5 px-4 rounded-lg border border-gray-700 transition-colors flex items-center justify-center space-x-2">
-                            <i class="ph ph-speaker-high text-lg"></i>
-                            <span x-text="buzzerConnecting ? 'Menyambungkan ESP32...' : (buzzerConnected ? 'ESP32 Terhubung' : 'Sambungkan Buzzer ESP32')"></span>
-                        </button>
-                        <p class="text-xs text-gray-400 text-center" role="status" x-text="buzzerStatus"></p>
-
                         <div class="flex items-center justify-between text-xs text-gray-400 pt-1">
                             <label class="flex items-center space-x-2 cursor-pointer select-none">
                                 <input type="checkbox" x-model="autoScan" class="rounded bg-dark border-gray-700 text-neon focus:ring-neon">
@@ -567,12 +560,6 @@
                         <i class="ph ph-scan text-2xl"></i>
                         <span x-text="scanning ? 'MEMPROSES WAJAH...' : 'MULAI CHECK-IN SEKARANG'"></span>
                     </button>
-                    <button type="button" @click="connectBuzzer()" :disabled="buzzerConnecting || buzzerConnected"
-                        class="w-full mt-2 bg-dark hover:bg-gray-800 disabled:opacity-50 text-gray-200 font-semibold py-3 px-4 rounded-xl border border-gray-700 transition-colors flex items-center justify-center space-x-2">
-                        <i class="ph ph-speaker-high text-lg"></i>
-                        <span x-text="buzzerConnecting ? 'Menyambungkan ESP32...' : (buzzerConnected ? 'ESP32 Terhubung' : 'Sambungkan Buzzer ESP32')"></span>
-                    </button>
-                    <p class="text-xs text-gray-400 text-center mt-2" role="status" x-text="buzzerStatus"></p>
                 </div>
 
                 <!-- Info / Feedback Side -->
