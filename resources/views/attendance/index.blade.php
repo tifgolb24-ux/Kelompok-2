@@ -251,29 +251,40 @@
                             </button>
                         </div>
                         <div class="border-t border-gray-700 pt-2 space-y-2">
-                            <p class="text-gray-300 font-semibold">Kalibrasi Virtual Sensor Suhu</p>
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="text-gray-300 font-semibold">Kalibrasi Virtual Sensor Suhu</p>
+                                <label class="flex items-center gap-1.5 text-[11px] text-gray-300 cursor-pointer">
+                                    <input type="checkbox" :checked="esp32TempSimulation"
+                                        @change="setEsp32TemperatureSimulation($event.target.checked)"
+                                        class="rounded bg-dark border-gray-700 text-neon focus:ring-neon">
+                                    <span>Mode simulasi</span>
+                                </label>
+                            </div>
+                            <p x-show="esp32TempSimulation" class="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
+                                Simulasi aktif — nilai contoh, bukan pembacaan sensor fisik.
+                            </p>
                             <div class="flex flex-wrap gap-2">
                                 <input type="number" step="0.1" min="-20" max="100" x-model="esp32TempReference"
                                     placeholder="Suhu referensi (&deg;C)"
                                     class="flex-1 min-w-[150px] px-2.5 py-1.5 bg-black/60 border border-gray-700 rounded text-white text-xs focus:border-neon focus:ring-1 focus:ring-neon">
                                 <button type="button" @click="calibrateEsp32Temperature()"
-                                    :disabled="esp32TempBusy || !esp32Ip || esp32TempReference === ''"
+                                    :disabled="esp32TempBusy || (!esp32TempSimulation && !esp32Ip) || esp32TempReference === ''"
                                     class="px-3 py-1.5 bg-neon hover:bg-[#c4e600] disabled:opacity-50 text-darker font-bold rounded">
                                     Kalibrasi
                                 </button>
                                 <button type="button" @click="readEsp32Temperature()"
-                                    :disabled="esp32TempBusy || !esp32Ip"
+                                    :disabled="esp32TempBusy || (!esp32TempSimulation && !esp32Ip)"
                                     class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white rounded">
                                     Baca hasil
                                 </button>
                                 <button type="button" @click="resetEsp32Temperature()"
-                                    :disabled="esp32TempBusy || !esp32Ip"
+                                    :disabled="esp32TempBusy || (!esp32TempSimulation && !esp32Ip)"
                                     class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white rounded">
                                     Reset
                                 </button>
                             </div>
                             <p class="text-[11px]" :class="esp32TempError ? 'text-red-400' : 'text-gray-400'"
-                                x-text="esp32TempStatus || 'Masukkan suhu dari termometer referensi.'"></p>
+                                x-text="esp32TempStatus || (esp32TempSimulation ? 'Suhu contoh simulasi: 28.0 C.' : 'Masukkan suhu dari termometer referensi.')"></p>
                             <div x-show="esp32TempReading" class="grid grid-cols-2 gap-1 text-[11px] text-gray-300">
                                 <span>Suhu mentah:</span>
                                 <span x-text="esp32TempReading ? Number(esp32TempReading.suhu_mentah).toFixed(1) + ' C' : ''"></span>
@@ -663,6 +674,7 @@
                 esp32TempStatus: '',
                 esp32TempBusy: false,
                 esp32TempError: false,
+                esp32TempSimulation: localStorage.getItem('bisagym_esp32_temp_simulation') === 'true',
 
                 init() {
                     // Clock for fullscreen
@@ -743,6 +755,46 @@
                 },
 
                 async requestEsp32Temperature(query = '') {
+                    if (this.esp32TempSimulation) {
+                        this.esp32TempBusy = true;
+                        this.esp32TempError = false;
+                        this.esp32TempStatus = 'Memproses suhu simulasi...';
+                        try {
+                            const params = new URLSearchParams(query);
+                            const rawTemperature = 28.0;
+                            let offset = Number(localStorage.getItem('bisagym_esp32_temp_sim_offset') || 0);
+                            let calibrated = localStorage.getItem('bisagym_esp32_temp_sim_calibrated') === 'true';
+                            const reference = params.get('calibrate');
+
+                            if (reference !== null) {
+                                offset = Number(reference) - rawTemperature;
+                                calibrated = true;
+                                localStorage.setItem('bisagym_esp32_temp_sim_offset', String(offset));
+                                localStorage.setItem('bisagym_esp32_temp_sim_calibrated', 'true');
+                            } else if (params.get('reset') === '1') {
+                                offset = 0;
+                                calibrated = false;
+                                localStorage.removeItem('bisagym_esp32_temp_sim_offset');
+                                localStorage.removeItem('bisagym_esp32_temp_sim_calibrated');
+                            }
+
+                            this.esp32TempReading = {
+                                suhu: rawTemperature + offset,
+                                suhu_mentah: rawTemperature,
+                                offset_kalibrasi: offset,
+                                kalibrasi_aktif: calibrated,
+                                suhu_referensi: calibrated ? rawTemperature + offset : 0,
+                            };
+                            this.esp32TempStatus = 'Pembacaan simulasi berhasil.';
+                        } catch (error) {
+                            this.esp32TempError = true;
+                            this.esp32TempStatus = `Gagal memproses simulasi: ${error.message}`;
+                        } finally {
+                            this.esp32TempBusy = false;
+                        }
+                        return;
+                    }
+
                     if (!this.esp32Ip.trim()) {
                         this.esp32TempError = true;
                         this.esp32TempStatus = 'Masukkan alamat IP / URL ESP32-CAM terlebih dahulu.';
@@ -778,6 +830,17 @@
                     } finally {
                         this.esp32TempBusy = false;
                     }
+                },
+
+                setEsp32TemperatureSimulation(enabled) {
+                    this.esp32TempSimulation = enabled;
+                    localStorage.setItem('bisagym_esp32_temp_simulation', String(enabled));
+                    this.esp32TempReading = null;
+                    this.esp32TempStatus = enabled
+                        ? 'Simulasi aktif — nilai contoh, bukan pembacaan sensor fisik.'
+                        : 'Mode simulasi mati. Pembacaan berikutnya memerlukan koneksi ESP32.';
+                    this.esp32TempError = false;
+                    if (enabled) this.readEsp32Temperature();
                 },
 
                 readEsp32Temperature() {
