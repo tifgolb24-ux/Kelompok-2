@@ -250,6 +250,42 @@
                                 <i class="ph ph-arrow-clockwise mr-0.5"></i> Reload
                             </button>
                         </div>
+                        <div class="border-t border-gray-700 pt-2 space-y-2">
+                            <p class="text-gray-300 font-semibold">Kalibrasi Virtual Sensor Suhu</p>
+                            <div class="flex flex-wrap gap-2">
+                                <input type="number" step="0.1" min="-20" max="100" x-model="esp32TempReference"
+                                    placeholder="Suhu referensi (&deg;C)"
+                                    class="flex-1 min-w-[150px] px-2.5 py-1.5 bg-black/60 border border-gray-700 rounded text-white text-xs focus:border-neon focus:ring-1 focus:ring-neon">
+                                <button type="button" @click="calibrateEsp32Temperature()"
+                                    :disabled="esp32TempBusy || !esp32Ip || esp32TempReference === ''"
+                                    class="px-3 py-1.5 bg-neon hover:bg-[#c4e600] disabled:opacity-50 text-darker font-bold rounded">
+                                    Kalibrasi
+                                </button>
+                                <button type="button" @click="readEsp32Temperature()"
+                                    :disabled="esp32TempBusy || !esp32Ip"
+                                    class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white rounded">
+                                    Baca hasil
+                                </button>
+                                <button type="button" @click="resetEsp32Temperature()"
+                                    :disabled="esp32TempBusy || !esp32Ip"
+                                    class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white rounded">
+                                    Reset
+                                </button>
+                            </div>
+                            <p class="text-[11px]" :class="esp32TempError ? 'text-red-400' : 'text-gray-400'"
+                                x-text="esp32TempStatus || 'Masukkan suhu dari termometer referensi.'"></p>
+                            <div x-show="esp32TempReading" class="grid grid-cols-2 gap-1 text-[11px] text-gray-300">
+                                <span>Suhu mentah:</span>
+                                <span x-text="esp32TempReading ? Number(esp32TempReading.suhu_mentah).toFixed(1) + ' C' : ''"></span>
+                                <span>Koreksi:</span>
+                                <span x-text="esp32TempReading ? Number(esp32TempReading.offset_kalibrasi).toFixed(1) + ' C' : ''"></span>
+                                <span>Hasil terkoreksi:</span>
+                                <span x-text="esp32TempReading ? Number(esp32TempReading.suhu).toFixed(1) + ' C' : ''"></span>
+                                <span>Status:</span>
+                                <span x-text="esp32TempReading ? (esp32TempReading.kalibrasi_aktif ? 'Terkalibrasi' : 'Belum dikalibrasi') : ''"></span>
+                            </div>
+                            <p class="text-[10px] text-gray-500">Sensor digital hanya memberi perkiraan; kalibrasi menerapkan koreksi offset.</p>
+                        </div>
                     </div>
 
                     <!-- Stage Kamera Kiosk -->
@@ -635,6 +671,11 @@
                 esp32UseProxy: false,
                 esp32PollTimer: null,
                 esp32IsCloud: false,
+                esp32TempReference: '',
+                esp32TempReading: null,
+                esp32TempStatus: '',
+                esp32TempBusy: false,
+                esp32TempError: false,
 
                 init() {
                     // Clock for fullscreen
@@ -698,6 +739,77 @@
                         return base;
                     }
                     return `${base}/capture`;
+                },
+
+                getEsp32ControlUrl() {
+                    const base = this.normalizeHost(this.esp32Ip);
+                    if (!base) return '';
+
+                    try {
+                        const url = new URL(base);
+                        url.pathname = url.pathname.replace(/\/(?:capture|stream)\/?$/i, '').replace(/\/+$/, '');
+                        if (url.port === '81') url.port = '80';
+                        return url.toString().replace(/\/+$/, '');
+                    } catch (error) {
+                        return base.replace(/\/(?:capture|stream)\/?$/i, '').replace(/\/+$/, '');
+                    }
+                },
+
+                async requestEsp32Temperature(query = '') {
+                    if (!this.esp32Ip.trim()) {
+                        this.esp32TempError = true;
+                        this.esp32TempStatus = 'Masukkan alamat IP / URL ESP32-CAM terlebih dahulu.';
+                        return;
+                    }
+
+                    this.esp32TempBusy = true;
+                    this.esp32TempError = false;
+                    this.esp32TempStatus = 'Menghubungi sensor suhu...';
+                    try {
+                        const url = `${this.getEsp32ControlUrl()}/suhu${query}`;
+                        if (window.location.protocol === 'https:' && url.startsWith('http:')) {
+                            throw new Error('Browser memblokir koneksi HTTP dari website HTTPS. Gunakan URL HTTPS ESP32 atau buka website melalui jaringan lokal.');
+                        }
+
+                        const response = await fetch(url, {
+                            headers: { Accept: 'application/json' },
+                            cache: 'no-store',
+                        });
+                        const data = await response.json();
+                        if (!response.ok) {
+                            throw new Error(data.error || 'ESP32-CAM menolak permintaan kalibrasi.');
+                        }
+                        if (!Number.isFinite(Number(data.suhu))) {
+                            throw new Error('Respons ESP32-CAM tidak berisi pembacaan suhu yang valid.');
+                        }
+
+                        this.esp32TempReading = data;
+                        this.esp32TempStatus = 'Pembacaan suhu berhasil.';
+                    } catch (error) {
+                        this.esp32TempError = true;
+                        this.esp32TempStatus = `Gagal: ${error.message}`;
+                    } finally {
+                        this.esp32TempBusy = false;
+                    }
+                },
+
+                readEsp32Temperature() {
+                    this.requestEsp32Temperature();
+                },
+
+                calibrateEsp32Temperature() {
+                    const reference = Number(this.esp32TempReference);
+                    if (!Number.isFinite(reference) || reference < -20 || reference > 100) {
+                        this.esp32TempError = true;
+                        this.esp32TempStatus = 'Masukkan suhu referensi antara -20 dan 100 C.';
+                        return;
+                    }
+
+                    this.requestEsp32Temperature(`?calibrate=${encodeURIComponent(reference)}`);
+                },
+
+                resetEsp32Temperature() {
+                    this.requestEsp32Temperature('?reset=1');
                 },
 
                 updateEsp32Url() {

@@ -24,7 +24,9 @@
  *   GET /absen?status=gagal               → Trigger LED Merah + Beep 3x
  *   GET /relay?state=1 → Kipas ON manual
  *   GET /relay?state=0 → Kipas OFF manual
- *   GET /suhu          → Baca suhu & status kipas (JSON)
+ *   GET /suhu          → Baca suhu & status kalibrasi (JSON)
+ *   GET /suhu?calibrate=<suhu_referensi> → Kalibrasi virtual suhu
+ *   GET /suhu?reset=1  → Hapus kalibrasi virtual
  *   GET /led?n=1&s=1   → Kontrol LED manual
  *
  * Endpoint MJPEG Stream (port 81):
@@ -42,6 +44,7 @@
 #include "esp_http_server.h"
 #include <Wire.h>
 #include <Preferences.h>
+#include <math.h>
 
 // =====================================================================
 //  PENGATURAN CLOUD RAILWAY & WEBSITE (fitfacely.com)
@@ -125,7 +128,13 @@ const int wifiCount = sizeof(wifiList) / sizeof(wifiList[0]);
 bool relayState    = false;
 bool led1State     = false;
 bool led2State     = false;
+float suhuMentah   = 25.0;
 float suhuSekarang = 25.0;
+float suhuOffsetKalibrasi = 0.0;
+float suhuReferensiKalibrasi = 0.0;
+bool suhuSudahDikalibrasi = false;
+bool suhuPrefsReady = false;
+Preferences suhuPrefs;
 String wifiSSID    = "";
 
 // Timer feedback absen (matikan LED setelah 3.5 detik)
@@ -284,10 +293,12 @@ float bacaSuhu() {
     // Sensor suhu digital (KY-028 / modul comparator): HIGH saat panas
     int val = digitalRead(PIN_SUHU);
     if (val == HIGH) {
-        suhuSekarang = 34.0;  // Sensor mendeteksi panas
+        suhuMentah = 34.0;  // Sensor mendeteksi panas
     } else {
-        if (suhuSekarang > 30.0) suhuSekarang = 28.0;  // Kembali normal
+        if (suhuMentah > 30.0) suhuMentah = 28.0;  // Kembali normal
     }
+
+    suhuSekarang = suhuMentah + suhuOffsetKalibrasi;
     return suhuSekarang;
 }
 
@@ -460,16 +471,88 @@ static esp_err_t relay_handler(httpd_req_t* req) {
 //  HTTP HANDLER: Suhu & Kipas /suhu  atau /suhu?val=35 (simulasi)
 // =====================================================================
 static esp_err_t suhu_handler(httpd_req_t* req) {
-    char query[32], val[8];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-        httpd_query_key_value(query, "val", val, sizeof(val)) == ESP_OK) {
-        suhuSekarang = atof(val);  // Simulasi suhu manual
+    char query[64] = {0};
+    char val[16] = {0};
+    char calibrationValue[16] = {0};
+    char resetValue[4] = {0};
+    bool hasQuery = httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK;
+
+    if (hasQuery && httpd_query_key_value(query, "calibrate", calibrationValue, sizeof(calibrationValue)) == ESP_OK) {
+        char* end = NULL;
+        float reference = strtof(calibrationValue, &end);
+        if (end == calibrationValue || *end != '\0' || !isfinite(reference)
+            || reference < -20.0 || reference > 100.0) {
+            httpd_resp_set_status(req, "400 Bad Request");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+            return httpd_resp_send(req,
+                "{\"error\":\"Suhu referensi harus berupa angka antara -20 dan 100 C.\"}",
+                HTTPD_RESP_USE_STRLEN);
+        }
+        if (!suhuPrefsReady) {
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+            return httpd_resp_send(req,
+                "{\"error\":\"Penyimpanan kalibrasi suhu tidak tersedia.\"}",
+                HTTPD_RESP_USE_STRLEN);
+        }
+
+        bacaSuhu();
+        float offset = reference - suhuMentah;
+        if (suhuPrefs.putFloat("temp_offset", offset) == 0
+            || suhuPrefs.putFloat("temp_reference", reference) == 0
+            || suhuPrefs.putBool("temp_calibrated", true) == 0) {
+            httpd_resp_set_status(req, "500 Internal Server Error");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+            return httpd_resp_send(req,
+                "{\"error\":\"Kalibrasi suhu gagal disimpan.\"}",
+                HTTPD_RESP_USE_STRLEN);
+        }
+
+        suhuOffsetKalibrasi = offset;
+        suhuReferensiKalibrasi = reference;
+        suhuSudahDikalibrasi = true;
+        suhuSekarang = suhuMentah + suhuOffsetKalibrasi;
+    } else if (hasQuery && httpd_query_key_value(query, "reset", resetValue, sizeof(resetValue)) == ESP_OK) {
+        if (!suhuPrefsReady) {
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+            return httpd_resp_send(req,
+                "{\"error\":\"Penyimpanan kalibrasi suhu tidak tersedia.\"}",
+                HTTPD_RESP_USE_STRLEN);
+        }
+        if (suhuPrefs.putFloat("temp_offset", 0.0) == 0
+            || suhuPrefs.putFloat("temp_reference", 0.0) == 0
+            || suhuPrefs.putBool("temp_calibrated", false) == 0) {
+            httpd_resp_set_status(req, "500 Internal Server Error");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+            return httpd_resp_send(req,
+                "{\"error\":\"Reset kalibrasi suhu gagal disimpan.\"}",
+                HTTPD_RESP_USE_STRLEN);
+        }
+        suhuOffsetKalibrasi = 0.0;
+        suhuReferensiKalibrasi = 0.0;
+        suhuSudahDikalibrasi = false;
+        bacaSuhu();
+    } else if (hasQuery && httpd_query_key_value(query, "val", val, sizeof(val)) == ESP_OK) {
+        suhuMentah = atof(val);  // Simulasi suhu manual
+        suhuSekarang = suhuMentah + suhuOffsetKalibrasi;
+    } else {
+        bacaSuhu();
     }
 
-    char json[128];
+    char json[256];
     snprintf(json, sizeof(json),
-        "{\"suhu\":%.1f,\"kipas\":%s,\"threshold_panas\":%.1f,\"threshold_normal\":%.1f}",
-        suhuSekarang, relayState ? "true" : "false", SUHU_PANAS, SUHU_NORMAL);
+        "{\"suhu\":%.1f,\"suhu_mentah\":%.1f,\"offset_kalibrasi\":%.1f,"
+        "\"kalibrasi_aktif\":%s,\"suhu_referensi\":%.1f,"
+        "\"kipas\":%s,\"threshold_panas\":%.1f,\"threshold_normal\":%.1f}",
+        suhuSekarang, suhuMentah, suhuOffsetKalibrasi,
+        suhuSudahDikalibrasi ? "true" : "false", suhuReferensiKalibrasi,
+        relayState ? "true" : "false", SUHU_PANAS, SUHU_NORMAL);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     return httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
@@ -751,6 +834,16 @@ void setup() {
     Serial.setDebugOutput(false);  // Matikan spam HAL
     delay(500);
     Serial.println("\n[BisaGym] Smart Kiosk — Mode Wi-Fi Lokal");
+
+    suhuPrefsReady = suhuPrefs.begin("bisagym", false);
+    if (suhuPrefsReady) {
+        suhuOffsetKalibrasi = suhuPrefs.getFloat("temp_offset", 0.0);
+        suhuReferensiKalibrasi = suhuPrefs.getFloat("temp_reference", 0.0);
+        suhuSudahDikalibrasi = suhuPrefs.getBool("temp_calibrated", false);
+        Serial.println("[SUHU] Pengaturan kalibrasi dimuat");
+    } else {
+        Serial.println("[SUHU] Penyimpanan kalibrasi tidak tersedia");
+    }
 
     // ── LANGKAH 1: Kamera PERTAMA ────────────────────────────────
     bool camOk = initCamera();
