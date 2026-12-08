@@ -241,8 +241,8 @@ class AttendanceController extends Controller
                     $title = 'Pencahayaan Kurang';
                     $msg = 'Tambahkan cahaya dari arah depan wajah dan hindari lampu terang di belakang.';
                 } elseif (in_array($reasonCode, ['LOW_IMAGE_QUALITY', 'IMAGE_TOO_BLURRY'], true)) {
-                    $title = 'Foto Belum Fokus';
-                    $msg = 'Sistem sudah mencoba beberapa frame. Jaga kepala dan kamera tetap stabil; jika masih buram, tambahkan cahaya dari arah depan.';
+                    $title = 'Wajah Tidak Dapat Diverifikasi';
+                    $msg = 'Pastikan kamera mengarah ke orang secara langsung, bukan foto atau video di layar HP. Jaga kamera tetap stabil dan tambahkan cahaya dari depan jika gambar masih buram.';
                 }
 
                 return response()->json([
