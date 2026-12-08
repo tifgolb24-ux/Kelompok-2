@@ -202,6 +202,29 @@ class AttendanceController extends Controller
                 ], 422);
             }
 
+            $liveness = $faceApi->verifyLiveCameraSequence($imageCandidates);
+            if (! is_bool($liveness['passed'] ?? null)) {
+                throw new FaceRecognitionApiException(
+                    'API biometrik mengembalikan hasil verifikasi liveness yang tidak valid.',
+                    502,
+                    'INVALID_LIVENESS_RESPONSE',
+                );
+            }
+            if (! $liveness['passed']) {
+                $isSpoof = ($liveness['reason_code'] ?? null) === 'FACE_NOT_REAL';
+
+                return response()->json([
+                    'decision' => 'DENY',
+                    'code' => $isSpoof ? 'FACE_NOT_REAL' : 'LIVENESS_CHALLENGE_FAILED',
+                    'title' => $isSpoof
+                        ? 'Terdeteksi Bukan Wajah Asli'
+                        : 'Verifikasi Gerakan Gagal',
+                    'message' => $isSpoof
+                        ? 'Scan ditolak karena terdeteksi foto atau tampilan layar. Gunakan wajah langsung di depan kamera.'
+                        : 'Gerakkan kepala perlahan ke salah satu sisi selama kamera mengambil gambar.',
+                ]);
+            }
+
             $selectedFrame = $faceApi->analyzeBestLiveCameraFrame($imageCandidates, true);
             $analysis = $selectedFrame['analysis'];
             $frameDiagnostics = $selectedFrame['frame_diagnostics'];

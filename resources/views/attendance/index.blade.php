@@ -320,6 +320,9 @@
 
                         <div class="kiosk-guide-frame" :class="scanning ? 'scanning' : ''"></div>
                         <div class="scan-laser-line" x-show="scanning" style="display: none;"></div>
+                        <div x-show="livenessPrompt" x-text="livenessPrompt"
+                            class="absolute bottom-12 left-1/2 z-10 w-11/12 -translate-x-1/2 rounded-lg border border-neon/50 bg-black/85 px-3 py-2 text-center text-sm font-semibold text-neon"
+                            role="status" style="display: none;"></div>
 
                         <!-- Badge Status -->
                         <div class="absolute top-2.5 left-2.5 flex items-center space-x-1.5 bg-black/70 border border-gray-700/60 rounded-md px-2 py-1 text-[11px] text-gray-300 font-mono">
@@ -564,6 +567,9 @@
 
                         <div class="kiosk-guide-frame" :class="scanning ? 'scanning' : ''"></div>
                         <div class="scan-laser-line" x-show="scanning"></div>
+                        <div x-show="livenessPrompt" x-text="livenessPrompt"
+                            class="absolute bottom-12 left-1/2 z-10 w-11/12 -translate-x-1/2 rounded-lg border border-neon/50 bg-black/85 px-3 py-2 text-center text-sm font-semibold text-neon"
+                            role="status" style="display: none;"></div>
                     </div>
                     
                     <button type="button" @click="triggerFaceCheckin()" :disabled="scanning"
@@ -646,6 +652,7 @@
                 cameraSource: localStorage.getItem('bisagym_camera_source') || 'webcam', // 'webcam' | 'esp32cam'
                 cameraReady: false,
                 scanning: false,
+                livenessPrompt: '',
                 autoScan: false,
                 autoScanTimer: null,
                 stream: null,
@@ -1171,7 +1178,9 @@
                         }
 
                         this.scanning = true;
+                        this.livenessPrompt = 'Verifikasi: gerakkan kepala perlahan ke salah satu sisi.';
                         try {
+                            await new Promise(resolve => setTimeout(resolve, 600));
                             const frames = await this.captureFrames(video);
                             const formData = new FormData();
                             frames.forEach((frame, index) => {
@@ -1180,6 +1189,7 @@
                             await this.sendCheckinRequest(formData);
                         } catch (err) {
                             this.scanning = false;
+                            this.livenessPrompt = '';
                             this.handleCheckinResult({
                                 decision: 'DENY',
                                 title: 'Kamera Belum Siap',
@@ -1195,6 +1205,7 @@
                         }
 
                         this.scanning = true;
+                        this.livenessPrompt = 'Verifikasi: gerakkan kepala perlahan ke salah satu sisi.';
                         const formData = new FormData();
                         formData.append('esp32_url', this.getEsp32CaptureUrl());
                         await this.sendCheckinRequest(formData);
@@ -1223,6 +1234,7 @@
                         });
                     } finally {
                         this.scanning = false;
+                        this.livenessPrompt = '';
                     }
                 },
 

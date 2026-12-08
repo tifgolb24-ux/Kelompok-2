@@ -227,6 +227,26 @@ class FaceRecognitionApi
 
     /**
      * @param list<string> $imageCandidates
+     */
+    public function verifyLiveCameraSequence(array $imageCandidates): array
+    {
+        $attachments = [];
+        foreach ($imageCandidates as $index => $image) {
+            $attachments[] = [
+                'contents' => $image,
+                'filename' => 'liveness-'.($index + 1).'.jpg',
+            ];
+        }
+
+        return $this->request(
+            'POST',
+            '/live-camera/sequence?'.http_build_query(['branch_id' => $this->branchId()]),
+            attachments: $attachments,
+        );
+    }
+
+    /**
+     * @param list<string> $imageCandidates
      * @return array{analysis: array, image: string, frame_diagnostics: list<array{
      *     frame: int, face_count: int, quality_score: float|null, reason_code: string|null,
      *     blur_ratio: float|null, face_width: int|null, face_height: int|null,
